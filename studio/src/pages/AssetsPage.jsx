@@ -45,6 +45,8 @@ export default function AssetsPage({ projectId, jobs = [], onRefresh, readOnly =
   const [ages, setAges] = useState({});
   const uploadTargetRef = useRef(null);
   const fileRef = useRef(null);
+  const voiceUploadTargetRef = useRef(null);
+  const voiceFileRef = useRef(null);
 
   const load = useCallback(
     () => api.get('/api/projects/' + projectId + '/assets').then(setAssets).catch((e) => toast.error(e.message)),
@@ -129,6 +131,28 @@ export default function AssetsPage({ projectId, jobs = [], onRefresh, readOnly =
     try {
       await uploadBinary('/api/projects/' + projectId + '/assets/' + aid + '/upload', file, 'application/octet-stream');
       load();
+    } catch (e) {
+      toast.error('上传失败：' + e.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // 自定义音色：人物（含尚未设计过音色的角色）上传音频后写入 voice_ref，
+  // 生成视频时会直接作为该角色的音色参考，不再强制走「设计音色」生成。
+  function pickVoiceUpload(a) {
+    voiceUploadTargetRef.current = a.id;
+    voiceFileRef.current?.click();
+  }
+
+  async function doVoiceUpload(aid, file) {
+    if (!file) return;
+    setBusy('正在上传自定义音色…');
+    try {
+      await uploadBinary('/api/projects/' + projectId + '/assets/' + aid + '/upload', file, 'application/octet-stream');
+      toast.success('已上传自定义音色');
+      await load();
+      onRefresh && onRefresh();
     } catch (e) {
       toast.error('上传失败：' + e.message);
     } finally {
@@ -330,6 +354,7 @@ export default function AssetsPage({ projectId, jobs = [], onRefresh, readOnly =
                       onOutfit={() => changeOutfit(a)}
                       onAge={() => changeAge(a)}
                       onVoice={() => designVoice(a)}
+                      onVoiceUpload={() => pickVoiceUpload(a)}
                       onUpload={() => pickUpload(a)}
                       onEdit={() => setEdit({ id: a.id, name: a.name, description: a.description || '', prompt: a.prompt || '' })}
                       onDelete={() => del(a)}
@@ -398,6 +423,18 @@ export default function AssetsPage({ projectId, jobs = [], onRefresh, readOnly =
           if (f && uploadTargetRef.current) doUpload(uploadTargetRef.current, f);
           e.target.value = '';
           uploadTargetRef.current = null;
+        }}
+      />
+      <input
+        ref={voiceFileRef}
+        type="file"
+        accept="audio/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files && e.target.files[0];
+          if (f && voiceUploadTargetRef.current) doVoiceUpload(voiceUploadTargetRef.current, f);
+          e.target.value = '';
+          voiceUploadTargetRef.current = null;
         }}
       />
 
@@ -512,7 +549,7 @@ export default function AssetsPage({ projectId, jobs = [], onRefresh, readOnly =
         open={!!voice}
         onOpenChange={(o) => !o && setVoice(null)}
         title={'设计音色' + (voice ? ' · ' + voice.name : '')}
-        description="声音限制会写入资产，并作为 TTS 工作流的声音描述输入。"
+        description="声音限制会写入资产，并作为 TTS 工作流的声音描述输入；也可以直接上传自定义音色样本。"
         size="2xl"
       >
         {voice ? (
@@ -530,6 +567,16 @@ export default function AssetsPage({ projectId, jobs = [], onRefresh, readOnly =
                 {!voice.voice_desc?.trim()
                   ? '尚未设置声音限制，生成时将由系统按角色性别 / 年龄自动推断。建议填写，避免男主生成女声。'
                   : '声音限制会作为 TTS 工作流的「声音描述」输入；朗读内容沿用当前文案。'}
+              </p>
+              {features.buttons?.upload === false ? null : (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <Button variant="secondary" size="sm" disabled={!!activeJobFor(voice.id)} onClick={() => pickVoiceUpload(voice)}>
+                    <Upload size={12} /> 上传自定义音色
+                  </Button>
+                </div>
+              )}
+              <p className="m-0 mt-2 text-[11px] leading-relaxed text-[var(--fg-3)]">
+                没有生成过音色也可以直接上传一段录音（wav / mp3 等），生成视频时会用它作为该角色的参考音色。
               </p>
             </div>
             <div className="flex min-w-[260px] flex-1 flex-col gap-3">
@@ -589,7 +636,7 @@ function VariantStrip({ label, projectId, items, onPreview }) {
   );
 }
 
-function AssetMenu({ asset, active, features = {}, onGenerate, onRegenI2I, onOutfit, onAge, onVoice, onUpload, onEdit, onDelete }) {
+function AssetMenu({ asset, active, features = {}, onGenerate, onRegenI2I, onOutfit, onAge, onVoice, onVoiceUpload, onUpload, onEdit, onDelete }) {
   const canImage = IMAGE_CATEGORIES.includes(asset.category);
   const disabled = !!active;
   return (
@@ -632,6 +679,11 @@ function AssetMenu({ asset, active, features = {}, onGenerate, onRegenI2I, onOut
           {(asset.category === 'character' || asset.category === 'voice') && features.buttons?.generate !== false ? (
             <MenuItem onSelect={onVoice} disabled={disabled} icon={Mic2}>
               设计音色
+            </MenuItem>
+          ) : null}
+          {(asset.category === 'character' || asset.category === 'voice') && features.buttons?.upload !== false ? (
+            <MenuItem onSelect={onVoiceUpload} disabled={disabled} icon={Upload}>
+              上传自定义音色
             </MenuItem>
           ) : null}
           {features.buttons?.upload === false ? null : (

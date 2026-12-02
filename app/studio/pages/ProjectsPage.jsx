@@ -19,6 +19,8 @@ import { MediaCard } from '../components/simpleStudio.jsx';
 import { useToast } from '../components/toast.jsx';
 
 const PAGE_SIZE = 10;
+// 作品集瀑布流懒加载：每页 20 条，滚动到底部再取下一页
+const WORKS_PAGE_SIZE = 20;
 
 // 一条素材该用哪种播放器渲染：优先看已有产物，未出片时按分类兜底。
 function workKind(a) {
@@ -56,6 +58,9 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
   const [works, setWorks] = useState([]);
   const [worksTotal, setWorksTotal] = useState(0);
   const [worksLoading, setWorksLoading] = useState(false);
+  const [worksHasMore, setWorksHasMore] = useState(false);
+  const [worksLoadingMore, setWorksLoadingMore] = useState(false);
+  const worksPageRef = useRef(0);
   // Agent 项目在作品集里仍按项目卡片展示；单独拉全量，避免被其它类型的项目挤出第一页
   const [agentProjects, setAgentProjects] = useState([]);
   const [agentLoading, setAgentLoading] = useState(false);
@@ -132,30 +137,79 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
     });
   }, [defaults]);
 
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadMore(), { rootMargin: '240px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [loadMore]);
-
   const loadWorks = useCallback(() => {
     if (!isPortfolio) {
       setWorks([]);
       setWorksTotal(0);
+      setWorksHasMore(false);
+      worksPageRef.current = 0;
       return Promise.resolve();
     }
     setWorksLoading(true);
+    worksPageRef.current = 1;
     return api
-      .get('/api/works?pageSize=300')
+      .get('/api/works?page=1&pageSize=' + WORKS_PAGE_SIZE)
       .then((r) => {
         setWorks(r.items || []);
         setWorksTotal(r.total || 0);
+        setWorksHasMore(!!r.hasMore);
       })
       .catch((e) => toast.error(e.message))
       .finally(() => setWorksLoading(false));
   }, [isPortfolio]);
+
+  // 滚动到底部时取下一页并去重追加（分页间隙里 updated_at 变动可能让同一条跨页重复）
+  const loadMoreWorks = useCallback(() => {
+    if (!isPortfolio || worksLoadingMore || !worksHasMore) return;
+    setWorksLoadingMore(true);
+    const next = worksPageRef.current + 1;
+    return api
+      .get('/api/works?page=' + next + '&pageSize=' + WORKS_PAGE_SIZE)
+      .then((r) => {
+        worksPageRef.current = next;
+        setWorks((prev) => {
+          const seen = new Set(prev.map((w) => w.id));
+          return [...prev, ...(r.items || []).filter((w) => !seen.has(w.id))];
+        });
+        setWorksHasMore(!!r.hasMore);
+      })
+      .catch((e) => toast.error(e.message))
+      .finally(() => setWorksLoadingMore(false));
+  }, [isPortfolio, worksLoadingMore, worksHasMore]);
+
+  // 刷新已加载的各页（轮询 / 删除 / 重试后用）：不把已翻开的列表缩回第一页
+  const refreshWorks = useCallback(() => {
+    if (!isPortfolio || worksLoading) return Promise.resolve();
+    const pages = Math.max(1, worksPageRef.current);
+    return Promise.all(
+      Array.from({ length: pages }, (_, i) => api.get('/api/works?page=' + (i + 1) + '&pageSize=' + WORKS_PAGE_SIZE)),
+    )
+      .then((rs) => {
+        const merged = [];
+        const seen = new Set();
+        for (const r of rs) {
+          for (const w of r.items || []) {
+            if (seen.has(w.id)) continue;
+            seen.add(w.id);
+            merged.push(w);
+          }
+        }
+        setWorks(merged);
+        setWorksTotal(rs[0] ? rs[0].total || 0 : 0);
+        setWorksHasMore(!!(rs[pages - 1] && rs[pages - 1].hasMore));
+      })
+      .catch(() => {});
+  }, [isPortfolio, worksLoading]);
+
+  // 滚动到底部的哨兵：作品集翻作品页，项目列表翻项目页
+  const sentinelAction = isPortfolio ? loadMoreWorks : loadMore;
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && sentinelAction(), { rootMargin: '240px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [sentinelAction]);
 
   useEffect(() => {
     setWorks([]);
@@ -179,9 +233,9 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
   const worksGenerating = works.filter((w) => ['generating', 'running', 'queued'].includes(w.status)).length;
   useEffect(() => {
     if (!worksGenerating) return undefined;
-    const t = setInterval(loadWorks, 4000);
+    const t = setInterval(refreshWorks, 4000);
     return () => clearInterval(t);
-  }, [worksGenerating, loadWorks]);
+  }, [worksGenerating, refreshWorks]);
 
   // 作品集不分类：Agent 项目与各类型作品按更新时间倒序铺成一条流
   const feed = [
@@ -448,15 +502,16 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
         <div className="flex items-center justify-between gap-3">
           <h2 className="m-0 text-[13px] font-semibold text-[var(--fg-2)]">{isPortfolio ? '全部作品' : '最近项目'}</h2>
           <span className="text-[11px] text-[var(--fg-4)]">
-            {isPortfolio ? '共 ' + feed.length + ' 件' : '已加载 ' + projects.length + ' / ' + (meta.total || '—')}
+            {isPortfolio ? '已加载 ' + feed.length + ' / ' + ((worksTotal || 0) + agentProjects.length) + ' 件' : '已加载 ' + projects.length + ' / ' + (meta.total || '—')}
           </span>
         </div>
 
         {listLoading ? (
-          <CardSkeletons />
+          <CardSkeletons masonry={isPortfolio} />
         ) : isPortfolio ? (
           feed.length ? (
-            <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
+            // 瀑布流：多列布局，卡片按内容自然高度排布，图片/视频按原始宽高比撑开
+            <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
               {feed.map((it) => (it.kind === 'project' ? (
                 <ProjectCard
                   key={'p-' + it.project.id}
@@ -471,8 +526,9 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
                   projectId={it.work.project_id}
                   asset={it.work}
                   kind={workKind(it.work)}
+                  masonry
                   onRetry={retryWork}
-                  onChanged={loadWorks}
+                  onChanged={refreshWorks}
                 />
               )))}
             </div>
@@ -509,11 +565,16 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
           </div>
         )}
 
-        {!isPortfolio ? (
-          <div ref={sentinelRef} className="flex items-center justify-center gap-2 py-2 text-[11px] text-[var(--fg-4)]">
-            {loadingMore ? <Skeleton className="h-3 w-24" /> : hasMore ? '向下滚动加载更多' : projects.length > 0 ? '已经到底了' : ''}
-          </div>
-        ) : null}
+        {/* 滚动到底部加载下一页：作品集按 20 条/页翻作品，项目列表翻项目 */}
+        <div ref={sentinelRef} className="flex items-center justify-center gap-2 py-2 text-[11px] text-[var(--fg-4)]">
+          {isPortfolio
+            ? (worksLoadingMore
+                ? <Skeleton className="h-3 w-24" />
+                : worksHasMore ? '向下滚动加载更多' : feed.length > 0 ? '已经到底了' : '')
+            : (loadingMore
+                ? <Skeleton className="h-3 w-24" />
+                : hasMore ? '向下滚动加载更多' : projects.length > 0 ? '已经到底了' : '')}
+        </div>
       </section>
 
       <Drawer
@@ -717,7 +778,25 @@ function Stat({ icon: Icon, label, value, tone }) {
   );
 }
 
-function CardSkeletons({ count = 6 }) {
+const SKELETON_RATIOS = ['aspect-[3/4]', 'aspect-video', 'aspect-square', 'aspect-[4/5]'];
+
+function CardSkeletons({ count = 6, masonry = false }) {
+  if (masonry) {
+    // 瀑布流骨架：不同宽高比错落排布，贴近加载完成后的真实布局
+    return (
+      <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
+        {Array.from({ length: count }).map((_, i) => (
+          <div key={i} className="panel overflow-hidden">
+            <Skeleton className={clsx('rounded-none', SKELETON_RATIOS[i % SKELETON_RATIOS.length])} />
+            <div className="flex flex-col gap-2 p-3.5">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3 w-1/2" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
       {Array.from({ length: count }).map((_, i) => (

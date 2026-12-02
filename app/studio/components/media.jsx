@@ -1,6 +1,6 @@
-import { useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { FileAudio, Film, Image as ImageIcon, UploadCloud } from 'lucide-react';
+import { FileAudio, Film, Image as ImageIcon, Minimize2, UploadCloud, ZoomIn, ZoomOut } from 'lucide-react';
 import { useDropFiles } from '../lib/hooks.js';
 import { ASSET_CATEGORY_LABEL } from '../lib/shared.js';
 import { Modal } from './overlays.jsx';
@@ -56,15 +56,174 @@ export function FileDrop({ onFiles, accept, multiple = false, title = '拖拽文
   );
 }
 
+const LIGHTBOX_MIN_SCALE = 1;
+const LIGHTBOX_MAX_SCALE = 8;
+
 export function ImageLightbox({ open, onOpenChange, src, title, subtitle }) {
+  const viewportRef = useRef(null);
+  const scaleRef = useRef(1);
+  const offsetRef = useRef({ x: 0, y: 0 });
+  const dragRef = useRef(null);
+  const zoomAtRef = useRef(null);
+  const wheelCleanupRef = useRef(null);
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+
+  const apply = useCallback((s, o) => {
+    scaleRef.current = s;
+    offsetRef.current = o;
+    setScale(s);
+    setOffset(o);
+  }, []);
+
+  // 以视口中心为原点，把平移量限制在缩放后的图片范围内，避免拖丢
+  const clampOffset = useCallback((o, s) => {
+    const el = viewportRef.current;
+    const img = el && el.firstElementChild;
+    if (!el || !img) return o;
+    const maxX = Math.max(0, (img.offsetWidth * s - el.clientWidth) / 2);
+    const maxY = Math.max(0, (img.offsetHeight * s - el.clientHeight) / 2);
+    return {
+      x: Math.min(maxX, Math.max(-maxX, o.x)),
+      y: Math.min(maxY, Math.max(-maxY, o.y)),
+    };
+  }, []);
+
+  // 关闭或切换图片时复位缩放
+  useEffect(() => {
+    if (!open) apply(1, { x: 0, y: 0 });
+  }, [open, src, apply]);
+
+  // 以鼠标位置为锚点缩放：保持光标下的图像内容不动，实现「局部放大」
+  const zoomAt = useCallback((clientX, clientY, factor) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const prev = scaleRef.current;
+    const next = Math.min(LIGHTBOX_MAX_SCALE, Math.max(LIGHTBOX_MIN_SCALE, prev * factor));
+    if (next === prev) return;
+    const rect = el.getBoundingClientRect();
+    const px = clientX - rect.left - rect.width / 2;
+    const py = clientY - rect.top - rect.height / 2;
+    const o = next === LIGHTBOX_MIN_SCALE
+      ? { x: 0, y: 0 }
+      : {
+          x: px - ((px - offsetRef.current.x) / prev) * next,
+          y: py - ((py - offsetRef.current.y) / prev) * next,
+        };
+    apply(next, clampOffset(o, next));
+  }, [apply, clampOffset]);
+
+  // latest-ref：让 ref callback 里的 wheel 监听始终调用最新的 zoomAt
+  useEffect(() => {
+    zoomAtRef.current = zoomAt;
+  });
+
+  // wheel 必须用非被动监听才能 preventDefault，避免弹窗体跟着滚动。
+  // 用 ref callback 挂载即绑定：Radix Portal 延迟一拍挂内容，useEffect 会错过时机。
+  const setViewport = useCallback((node) => {
+    viewportRef.current = node;
+    if (wheelCleanupRef.current) {
+      wheelCleanupRef.current();
+      wheelCleanupRef.current = null;
+    }
+    if (!node) return;
+    const onWheel = (e) => {
+      e.preventDefault();
+      if (zoomAtRef.current) zoomAtRef.current(e.clientX, e.clientY, e.deltaY < 0 ? 1.2 : 1 / 1.2);
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    wheelCleanupRef.current = () => node.removeEventListener('wheel', onWheel);
+  }, []);
+
+  function zoomCenter(factor) {
+    const el = viewportRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, factor);
+  }
+
+  function reset() {
+    apply(1, { x: 0, y: 0 });
+  }
+
+  function onPointerDown(e) {
+    if (scaleRef.current <= 1) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { x: e.clientX, y: e.clientY, baseX: offsetRef.current.x, baseY: offsetRef.current.y };
+    setDragging(true);
+  }
+
+  function onPointerMove(e) {
+    const d = dragRef.current;
+    if (!d) return;
+    const s = scaleRef.current;
+    apply(s, clampOffset({ x: d.baseX + e.clientX - d.x, y: d.baseY + e.clientY - d.y }, s));
+  }
+
+  function onPointerUp(e) {
+    dragRef.current = null;
+    setDragging(false);
+    if (e.currentTarget.hasPointerCapture && e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  }
+
+  const zoomed = scale > 1;
+  const ctrlBtn = 'flex h-7 w-7 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent';
+
   return (
     <Modal open={open} onOpenChange={onOpenChange} size="5xl" hideClose bodyClassName="flex flex-col items-center gap-3 bg-black/40 px-4 py-5">
-      {src ? <img src={src} alt={title || ''} className="max-h-[76vh] max-w-full rounded-lg object-contain shadow-2xl" /> : null}
-      {title ? (
-        <div className="flex items-center gap-2 pb-1">
-          <span className="text-[13px] font-medium text-[var(--fg)]">{title}</span>
-          {subtitle ? <Badge>{subtitle}</Badge> : null}
-        </div>
+      {src ? (
+        <>
+          <div ref={setViewport} className="relative flex h-[72vh] w-full items-center justify-center overflow-hidden rounded-lg">
+            <img
+              src={src}
+              alt={title || ''}
+              draggable={false}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              onDoubleClick={(e) => zoomAt(e.clientX, e.clientY, zoomed ? 1 / scale : 2.5)}
+              style={{ transform: 'translate(' + offset.x + 'px, ' + offset.y + 'px) scale(' + scale + ')' }}
+              className={clsx(
+                'max-h-full max-w-full select-none object-contain shadow-2xl',
+                zoomed ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in',
+              )}
+            />
+            <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/60 px-1.5 py-1 backdrop-blur">
+              <button type="button" aria-label="缩小" className={ctrlBtn} disabled={scale <= LIGHTBOX_MIN_SCALE} onClick={() => zoomCenter(1 / 1.5)}>
+                <ZoomOut size={14} />
+              </button>
+              <button
+                type="button"
+                aria-label="重置缩放"
+                title="重置缩放"
+                onClick={reset}
+                className="min-w-[48px] rounded-full px-1 font-mono text-[11px] text-white/85 transition-colors hover:bg-white/10"
+              >
+                {Math.round(scale * 100) + '%'}
+              </button>
+              <button type="button" aria-label="放大" className={ctrlBtn} disabled={scale >= LIGHTBOX_MAX_SCALE} onClick={() => zoomCenter(1.5)}>
+                <ZoomIn size={14} />
+              </button>
+              <button type="button" aria-label="适应窗口" title="适应窗口" className={ctrlBtn} disabled={scale === 1} onClick={reset}>
+                <Minimize2 size={13} />
+              </button>
+            </div>
+            <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/45 px-2 py-1 text-[10px] text-white/60 backdrop-blur">
+              滚轮缩放 · 双击放大{zoomed ? ' · 拖动平移' : ''}
+            </span>
+          </div>
+          {title ? (
+            <div className="flex items-center gap-2 pb-1">
+              <span className="text-[13px] font-medium text-[var(--fg)]">{title}</span>
+              {subtitle ? <Badge>{subtitle}</Badge> : null}
+            </div>
+          ) : null}
+        </>
       ) : null}
     </Modal>
   );

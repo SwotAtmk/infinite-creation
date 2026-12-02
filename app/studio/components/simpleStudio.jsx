@@ -105,7 +105,7 @@ export function FilePill({ children, onRemove }) {
   );
 }
 
-export function MediaCard({ projectId, asset, kind, activeJobId, onRetry, onChanged }) {
+export function MediaCard({ projectId, asset, kind, activeJobId, onRetry, onChanged, masonry = false }) {
   const toast = useToast();
   const [detailOpen, setDetailOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -115,6 +115,8 @@ export function MediaCard({ projectId, asset, kind, activeJobId, onRetry, onChan
   const url = path ? fileUrl(projectId, path) : '';
   const status = asset.status;
   const generating = status === 'generating' || status === 'running' || (status === 'pending' && !!activeJobId);
+  // 瀑布流（masonry）：图片/视频出片后按素材原始宽高比撑开卡片；生成中与音频仍用固定比例占位
+  const natural = masonry && !generating && !!url && (kind === 'image' || kind === 'video');
   const hasRetryInput = !!(asset.prompt || (asset.params && Object.keys(asset.params).length));
   const canRetry = !!onRetry && !generating && hasRetryInput;
   // 背景音乐：POST /music 会把 music-caption-rewriter 的结构化结果缓存在 params.caption_rewrite。
@@ -164,7 +166,7 @@ export function MediaCard({ projectId, asset, kind, activeJobId, onRetry, onChan
 
   return (
     <article className="panel flex flex-col overflow-hidden">
-      <div className="relative flex aspect-video items-center justify-center overflow-hidden bg-black/35">
+      <div className={clsx('relative flex items-center justify-center overflow-hidden bg-black/35', natural ? '' : 'aspect-video')}>
         {generating ? (
           <div className="flex flex-col items-center gap-2 text-[var(--fg-3)]">
             <Spinner size={16} />
@@ -178,13 +180,13 @@ export function MediaCard({ projectId, asset, kind, activeJobId, onRetry, onChan
               aria-label={'放大查看 ' + asset.name}
               className="group/img relative flex h-full w-full items-center justify-center"
             >
-              <img src={url} alt={asset.name} loading="lazy" className="h-full w-full cursor-zoom-in object-contain" />
+              <img src={url} alt={asset.name} loading="lazy" className={clsx('cursor-zoom-in', natural ? 'block h-auto w-full' : 'h-full w-full object-contain')} />
               <span className="pointer-events-none absolute bottom-2 right-2 flex items-center gap-1 rounded-md border border-white/10 bg-black/55 px-1.5 py-1 text-[10px] text-white/85 opacity-0 backdrop-blur transition-opacity group-hover/img:opacity-100">
                 <Maximize2 size={10} /> 查看大图
               </span>
             </button>
           ) : kind === 'video' ? (
-            <video src={url} controls preload="metadata" className="h-full w-full bg-black object-contain" />
+            <video src={url} controls preload="metadata" className={clsx('bg-black', natural ? 'block h-auto w-full' : 'h-full w-full object-contain')} />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-3">
               <FileAudio size={18} className="text-[var(--fg-3)]" />
@@ -290,7 +292,7 @@ export function MediaCard({ projectId, asset, kind, activeJobId, onRetry, onChan
   );
 }
 
-export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, icon: Icon, emptyTitle = '暂无生成结果', emptyDescription }) {
+export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, icon: Icon, emptyTitle = '暂无生成结果', emptyDescription, masonry = false }) {
   if (!assets.length) {
     return (
       <div className="panel">
@@ -299,7 +301,10 @@ export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, i
     );
   }
   return (
-    <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
+    // 瀑布流（masonry）：多列布局，图片/视频按素材原始宽高比撑开卡片；默认保持等高网格
+    <div className={masonry
+      ? 'columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 [&>*]:mb-4 [&>*]:break-inside-avoid'
+      : 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]'}>
       {assets.map((a) => {
         const job = activeJobForAsset(jobs, a.id);
         return (
@@ -311,6 +316,7 @@ export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, i
             activeJobId={job ? job.id : ''}
             onRetry={onRetry}
             onChanged={onChanged}
+            masonry={masonry}
           />
         );
       })}

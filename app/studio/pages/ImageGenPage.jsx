@@ -164,6 +164,7 @@ export default function ImageGenPage() {
           projectId={projectId}
           assets={assets}
           kind="image"
+          masonry
           jobs={jobs}
           onRetry={retry}
           onChanged={() => {

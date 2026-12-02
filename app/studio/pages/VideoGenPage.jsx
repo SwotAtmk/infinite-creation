@@ -269,6 +269,7 @@ export default function VideoGenPage() {
           projectId={projectId}
           assets={assets}
           kind="video"
+          masonry
           jobs={jobs}
           onRetry={retry}
           onChanged={() => {

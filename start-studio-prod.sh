@@ -23,19 +23,22 @@ port_in_use() {
   lsof -i "tcp:${1}" -sTCP:LISTEN -n -P >/dev/null 2>&1
 }
 
-wait_for_port() {
+# HTTP 就绪探测：端口通了不代表服务可用——首个请求还要冷加载路由模块，
+# 期间前端健康检查会超时并显示「主服务连接不上」。必须等 /api/health 真正返回 200。
+wait_for_http() {
   local port="$1"
   local timeout="$2"
-  local name="$3"
   local elapsed=0
+  local code=""
   while [ "$elapsed" -lt "$timeout" ]; do
-    if port_in_use "$port"; then
+    code="$(curl -s -o /dev/null --max-time 5 -w '%{http_code}' "http://127.0.0.1:${port}/api/health" 2>/dev/null)"
+    if [ "$code" = "200" ]; then
       return 0
     fi
     sleep 2
     elapsed=$(( elapsed + 2 ))
   done
-  echo "  [错误] ${name} 端口 ${port} 在 ${timeout} 秒内未就绪" >&2
+  echo "  [错误] /api/health 在 ${timeout} 秒内未就绪（最后一次 HTTP 状态码：${code:-无响应}）" >&2
   return 1
 }
 
@@ -74,10 +77,12 @@ export PORT="$PORT"
 echo "[2/3] 启动统一服务 ${PORT}（生产模式）..."
 if ! port_in_use "$PORT"; then
   nohup node server.js > "$PROD_LOG" 2> "$PROD_ERR_LOG" &
-  wait_for_port "$PORT" 120 "统一服务" || {
-    echo "[错误] 服务 120 秒内未启动，请查看 $PROD_ERR_LOG"
+  echo "  [等待] 探测 /api/health 就绪（返回 200 才代表页面与接口真正可用）..."
+  wait_for_http "$PORT" 180 || {
+    echo "[错误] 服务 180 秒内未就绪，请查看 $PROD_ERR_LOG"
     exit 1
   }
+  echo "  [就绪] /api/health 已返回 200，现在打开页面即可正常加载数据"
 else
   echo "  [提示] 端口 ${PORT} 已有服务在运行，跳过启动"
 fi

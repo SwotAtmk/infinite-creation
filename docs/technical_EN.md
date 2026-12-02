@@ -36,12 +36,11 @@ infinite-creation/
 │   └── agent/external/  #   External Agent runtime: defs/ (one definition file per CLI) · registry · detect · mcp-config · mcp-server (MCP service) · runner
 ├── server.js            # Custom server (WebSocket progress push + /files static hosting, Range streaming)
 ├── workflows/           # ComfyUI workflow templates (MiniMax H3 video / Qwen-Image 2.1 image & text / Krea2 / Qwen3-TTS, incl. GGUF quantized editions)
-├── start-studio.sh / start-studio.bat   # Background launcher (Studio frontend 4710 + dedicated backend 4610)
-├── start-infinite-creation.bat    # Windows one-click background startup (classic UI, 4600)
-├── stop-infinite-creation.bat     # Windows service stop
+├── start-studio-prod.sh / start-studio-prod.bat   # One-click production launcher (build + start Studio frontend & backend in background)
+├── stop-studio.sh / stop-studio.bat     # Stop Studio services
 ├── skills/              # Skill library (9 official + novel-to-video + lemo-opuscar (66 styles) + custom)
 ├── scripts/install-skills.mjs   # Pull MiniMax-H3 official skills
-├── scripts/dev.mjs      # pnpm run dev launcher: foreground with live logs; --background for background startup
+├── scripts/dev.mjs      # pnpm run dev launcher: foreground with live logs
 ├── tests/               # Unit tests: unit.test.mjs + external-agents.test.mjs (agent defs / custom command / MCP handshake)
 ├── vendor/openclaude/           # Agent kernel source (dist/ build artifacts not committed; requires local build)
 └── data/                # Runtime (gitignored): SQLite + projects/<id>/…
@@ -71,16 +70,8 @@ pnpm install
 # 2. Pull MiniMax-H3 official skills (optional; repo already contains an offline snapshot)
 pnpm run install:skills
 
-# 3. Dev mode: foreground Studio by default (dedicated backend 4610 + frontend 4710, live logs)
+# 3. Dev mode: foreground unified service (port 4600, live logs, Ctrl+C to stop)
 pnpm run dev
-# Open http://127.0.0.1:4710 in your browser
-# Ctrl+C stops both frontend and backend
-
-# For a background launch (logs written to files)
-pnpm run dev:background
-
-# Classic UI (single port 4600) dev mode
-pnpm run dev:classic
 # Open http://127.0.0.1:4600 in your browser
 
 # 4. Production mode
@@ -93,48 +84,28 @@ pnpm run build && pnpm start
 # Open http://127.0.0.1:4710 in your browser
 ```
 
-> Windows users can double-click `start-studio.bat` (Studio, backend 4610 + frontend 4710) or `start-infinite-creation.bat` (classic UI, 4600) for one-click background startup; stop them with `stop-studio.bat` / `stop-infinite-creation.bat`.
+> Windows users can double-click `start-studio-prod.bat` in the repo root for a one-click build + background start; stop with `stop-studio.bat`.
 
-> **Studio is the default dev UI**: `pnpm run dev` runs the dedicated backend on 4610 and the Studio frontend on 4710 in the foreground, streams logs to your terminal, and stops both on `Ctrl+C`. Use `pnpm run dev:background` for a background launch (it invokes `start-studio.sh` / `start-studio.bat`).
+> **Development**: `pnpm run dev` runs the unified service (port 4600) in the foreground, streams logs to your terminal, and stops on `Ctrl+C`. For daily use, prefer the one-click production script.
 > ```bash
-> pnpm run dev:background       # background, logs in logs/ and studio/logs/
-> ./start-studio.sh             # equivalent background script (macOS / Linux)
-> ./stop-studio.sh              # stop Studio only
-> ./start-infinite-creation.sh  # classic UI, open http://127.0.0.1:4600
+> ./start-studio-prod.sh       # one-click production launch (macOS / Linux)
+> ./stop-studio.sh              # stop Studio
 > ```
 > See [studio/README.md](../studio/README.md) for Studio configuration.
 
 > The Agent kernel `vendor/openclaude/dist/` is a build artifact and not committed; `pnpm install` builds it automatically once (idempotent — skips if present). You only need to manually rerun `pnpm build:agent` after modifying `vendor/openclaude/src/` source. See [agent-architecture.md](./agent-architecture.md) for build details.
 
-### Starting Studio and the Classic UI Separately
+### Launch Options
 
-The two UIs can run independently and share the same `config.json` and database:
+Daily use goes through the one-click script; for development use `pnpm run dev` or build & start manually:
 
 ```bash
-# ── Studio (default, backend 4610 + frontend 4710) ────────
-pnpm run dev                 # foreground: live logs, Ctrl+C stops both
-pnpm run dev:background      # background: logs in logs/ and studio/logs/
+# ── Studio (default) ─────────────────────────────────────
+./start-studio-prod.sh       # one-click production launch, Windows: start-studio-prod.bat
 
-# Or start manually in two terminals:
-# Terminal 1: Studio backend (dev)
-PORT=4610 NEXT_DIST_DIR=.next-studio-dev pnpm run dev:classic
-# Terminal 2: Studio frontend
-pnpm --filter studio dev
-
-# Studio production
-./start-studio-prod.sh       # Windows: start-studio-prod.bat
-
-# ── Classic UI (single process, 4600) ─────────────────────
-pnpm run dev:classic         # development
-pnpm run build && pnpm start # production
-```
-
-Setting environment variables in Windows `cmd`:
-
-```bat
-set PORT=4610
-set NEXT_DIST_DIR=.next-studio-dev
-pnpm run dev:classic
+# ── Unified service (single process, 4600) ────────────────
+pnpm run dev                  # development
+pnpm run build && pnpm start  # production
 ```
 
 > The open-source edition does not include accounts, an admin dashboard, credit billing, or content moderation; system settings (ComfyUI / LLM / workflows / hardware / generation) are open directly.

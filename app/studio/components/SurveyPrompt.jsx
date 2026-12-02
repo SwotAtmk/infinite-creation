@@ -102,12 +102,6 @@ export default function SurveyPrompt({ launch }) {
         >
           {SURVEY_URL}
         </a>
-
-        {launch ? (
-          <p className="m-0 text-[11.5px] text-[var(--fg-4)]">
-            首次启动：{formatTime(launch.firstLaunchAt)} · 本次是第 {launch.launchCount} 次启动
-          </p>
-        ) : null}
       </div>
     </Modal>
   );

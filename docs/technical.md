@@ -36,12 +36,11 @@ infinite-creation/
 │   └── agent/external/  #   外部 Agent 运行时：defs/（每个 CLI 一个定义文件）· registry（注册表）· detect（检测）· mcp-config · mcp-server（MCP 服务）· runner（执行器）
 ├── server.js            # 自定义 server（WebSocket 进度推送 + /files 静态托管，Range 流式）
 ├── workflows/           # ComfyUI 工作流模板（MiniMax H3 视频 / Qwen-Image 2.1 图·文 / Krea2 / Qwen3-TTS，含 GGUF 量化版）
-├── start-studio.sh / start-studio.bat   # 后台启动器（Studio 前端 4710 + 独立后端 4610）
-├── start-infinite-creation.bat    # Windows 一键后台启动（经典界面 4600）
-├── stop-infinite-creation.bat     # Windows 停止服务
+├── start-studio-prod.sh / start-studio-prod.bat   # 生产一键启动（构建 + 后台启动 Studio 前后端）
+├── stop-studio.sh / stop-studio.bat     # 停止 Studio 服务
 ├── skills/              # 技能库（9 官方 + novel-to-video + lemo-opuscar（66 风格模板）+ 自定义）
 ├── scripts/install-skills.mjs   # 拉取 MiniMax-H3 官方技能
-├── scripts/dev.mjs      # pnpm run dev 启动器：前台双进程实时日志；--background 后台启动
+├── scripts/dev.mjs      # pnpm run dev 启动器：前台运行、实时日志
 ├── tests/               # 单元测试：unit.test.mjs + external-agents.test.mjs（外部 Agent 定义 / 自定义命令 / MCP 握手）
 ├── vendor/openclaude/           # Agent 内核源码（dist/ 构建产物不入库，需本地构建）
 └── data/                # 运行时（gitignore）：SQLite + projects/<id>/…
@@ -71,16 +70,8 @@ pnpm install
 # 2. 拉取 MiniMax-H3 官方技能（可选，仓库已含离线快照）
 pnpm run install:skills
 
-# 3. 开发模式：默认前台启动 Studio（独立后端 4610 + 前端 4710，日志实时输出）
+# 3. 开发模式：前台启动统一服务（端口 4600，日志实时输出，Ctrl+C 停止）
 pnpm run dev
-# 浏览器打开 http://127.0.0.1:4710
-# Ctrl+C 同时停止前端与后端
-
-# 需要后台常驻（日志写入文件）时
-pnpm run dev:background
-
-# 经典界面（旧版单端口 4600）开发模式
-pnpm run dev:classic
 # 浏览器打开 http://127.0.0.1:4600
 
 # 4. 生产模式
@@ -93,48 +84,28 @@ pnpm run build && pnpm start
 # 浏览器打开 http://127.0.0.1:4710
 ```
 
-> Windows 用户可直接双击根目录 `start-studio.bat`（Studio，后端 4610 + 前端 4710）或 `start-infinite-creation.bat`（经典界面 4600）一键后台启动；停止分别用 `stop-studio.bat` / `stop-infinite-creation.bat`。
+> Windows 用户可直接双击根目录 `start-studio-prod.bat` 一键构建并后台启动；停止用 `stop-studio.bat`。
 
-> **Studio 是默认开发界面**：`pnpm run dev` 在前台同时启动独立后端 4610 与 Studio 前端 4710，日志直接输出到终端，`Ctrl+C` 一并停止；需要后台常驻时用 `pnpm run dev:background`（内部调用 `start-studio.sh` / `start-studio.bat`）。
+> **开发调试**：`pnpm run dev` 在前台启动统一服务（端口 4600），日志直接输出到终端，`Ctrl+C` 停止；日常使用请走生产一键脚本。
 > ```bash
-> pnpm run dev:background       # 后台启动，日志写入 logs/ 与 studio/logs/
-> ./start-studio.sh             # 等价的后台脚本（macOS / Linux）
-> ./stop-studio.sh              # 只停止 Studio
-> ./start-infinite-creation.sh  # 经典界面，打开 http://127.0.0.1:4600
+> ./start-studio-prod.sh       # 生产一键启动（macOS / Linux）
+> ./stop-studio.sh              # 停止 Studio
 > ```
 > Studio 配置说明见 [studio/README.md](../studio/README.md)。
 
 > Agent 内核 `vendor/openclaude/dist/` 是构建产物、不入库，`pnpm install` 会自动构建一次（幂等，已存在则跳过）。只有当你改动了 `vendor/openclaude/src/` 源码后，才需要手动重跑 `pnpm build:agent`。构建细节见 [agent-architecture.md](./agent-architecture.md)。
 
-### 分别启动 Studio 与经典界面
+### 启动方式一览
 
-两套界面可以独立运行，共用同一份 `config.json` 与数据库：
+日常使用走一键脚本；开发调试用 `pnpm run dev` 或手动构建启动：
 
 ```bash
-# ── Studio（默认，后端 4610 + 前端 4710）────────────────
-pnpm run dev                 # 前台：日志实时输出，Ctrl+C 同时停止前后端
-pnpm run dev:background      # 后台：日志写入 logs/ 与 studio/logs/
+# ── Studio（默认）────────────────────────
+./start-studio-prod.sh       # 生产一键启动，Windows：start-studio-prod.bat
 
-# 也可以手动分两个终端：
-# 终端 1：Studio 后端（开发）
-PORT=4610 NEXT_DIST_DIR=.next-studio-dev pnpm run dev:classic
-# 终端 2：Studio 前端
-pnpm --filter studio dev
-
-# Studio 生产
-./start-studio-prod.sh       # Windows：start-studio-prod.bat
-
-# ── 经典界面（旧版单进程，4600）────────────────────────
-pnpm run dev:classic         # 开发模式
-pnpm run build && pnpm start # 生产模式
-```
-
-Windows `cmd` 里设置环境变量：
-
-```bat
-set PORT=4610
-set NEXT_DIST_DIR=.next-studio-dev
-pnpm run dev:classic
+# ── 统一服务（旧版单进程，4600）────────────────
+pnpm run dev                  # 开发模式
+pnpm run build && pnpm start  # 生产模式
 ```
 
 > 开源版不包含账号、管理后台、积分计费与内容审核；系统设置（ComfyUI / LLM / 工作流 / 硬件 / 生成参数）直接开放。

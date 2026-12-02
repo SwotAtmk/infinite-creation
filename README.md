@@ -122,6 +122,26 @@ flowchart LR
 
 每个阶段都可以由 Agent 自动编排，也可以由用户在工作台中审核、调整或重新生成。技术细节见[技术文档](docs/technical.md)。
 
+## 生产模式启动（日常使用推荐）
+
+日常使用请以生产模式运行（构建后启动，长时间运行稳定、内存占用低；开发模式的 Next dev 服务器随运行时间堆内存持续增长，跑数小时后可能 OOM 崩溃，不建议承载日常任务）：
+
+```bash
+# 0. 准备（仅需一次）：安装依赖并配置
+pnpm install
+cp config.example.json config.json   # 填写 llm.apiKey 与 comfyui.baseUrl
+
+# 1. 一键启动：自动构建前端 + 后端，并以生产模式后台运行
+./start-studio-prod.sh              # Windows：双击 start-studio-prod.bat
+
+# 打开 http://127.0.0.1:4710 即可使用；关闭终端窗口服务不会停
+
+# 2. 停止服务
+./stop-studio.sh                    # Windows：stop-studio.bat
+```
+
+> 首次启动会自动完成生产构建（约数分钟），之后每次启动也会重新构建以保证代码最新；若只改了 `config.json` 等运行时配置则无需重启。更新代码后重新执行启动脚本即可。
+
 ## 快速开始
 
 **一行命令跑起来**
@@ -131,7 +151,7 @@ git clone https://github.com/SwotAtmk/infinite-creation.git
 cd infinite-creation
 pnpm install              # 安装依赖（会自动构建 Agent 内核）
 pnpm run install:skills   # 可选：拉取 MiniMax-H3 官方技能
-pnpm run dev              # 默认启动 Studio，打开 http://127.0.0.1:4710
+pnpm run dev              # 开发调试用：前台启动统一服务，打开 http://127.0.0.1:4600
 ```
 
 > 前置要求：Node.js ≥ 22、pnpm ≥ 9、Bun、ffmpeg。生产模式、Studio / 经典界面分别启动、Windows 一键脚本、数据库与 ComfyUI 配置等，见[技术文档](docs/technical.md)。

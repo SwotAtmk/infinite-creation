@@ -52,8 +52,6 @@ const nextConfig = {
     }
     return config;
   },
-  // HeroUI 组件库需经 Next 转译以正确处理其 ESM/样式导入
-  transpilePackages: ['@heroui/react', '@heroui/theme'],
   // 显式指定工作区根目录，避免 Next.js 因检测到多个 lockfile 而误判到用户主目录
   outputFileTracingRoot: __dirname,
   // 允许这些来源访问 /_next/* 资源，消除跨域提示

@@ -3,21 +3,21 @@ set -u
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 
-export BACKEND_PORT=4610
-export STUDIO_PORT=4710
-export NEXT_DIST_DIR=".next-studio"
+# Studio UI 已并入 Next.js（app/studio）：页面 + API + WebSocket 由同一个 server.js 提供，单端口对外。
+# 默认不重新构建，直接用已有产物启动；仅当传入 --builder 参数时才先重新构建。
+REBUILD=0
+for arg in "$@"; do
+  if [ "$arg" = "--builder" ]; then REBUILD=1; fi
+done
+
+# 统一服务端口（页面与 API 同端口），可用 PORT 环境变量覆盖
+PORT="${PORT:-4600}"
 # 长任务（Agent + 多候选渲染）内存峰值较高，避免默认 4GB 堆直接 OOM
 export NODE_OPTIONS="--max-old-space-size=8192"
-export HOST="0.0.0.0"
-export IC_AUTH=1
-export IC_MODERATION=1
-export IC_MODERATION_FAIL_CLOSED=1
-export STUDIO_BACKEND="http://127.0.0.1:4610"
-LOG_DIR="$(pwd)/studio/logs"
-BACKEND_LOG="$(pwd)/logs/studio-backend.log"
-BACKEND_ERR_LOG="$(pwd)/logs/studio-backend.err.log"
-STUDIO_LOG="$(pwd)/studio/logs/studio-preview.log"
-STUDIO_ERR_LOG="$(pwd)/studio/logs/studio-preview.err.log"
+export HOST="${HOST:-0.0.0.0}"
+LOG_DIR="$(pwd)/logs"
+PROD_LOG="$LOG_DIR/studio-prod.log"
+PROD_ERR_LOG="$LOG_DIR/studio-prod.err.log"
 
 port_in_use() {
   lsof -i "tcp:${1}" -sTCP:LISTEN -n -P >/dev/null 2>&1
@@ -33,16 +33,16 @@ wait_for_port() {
       return 0
     fi
     sleep 2
-    elapsed=$((elapsed + 2))
+    elapsed=$(( elapsed + 2 ))
   done
   echo "  [错误] ${name} 端口 ${port} 在 ${timeout} 秒内未就绪" >&2
   return 1
 }
 
-mkdir -p "$LOG_DIR" "$(pwd)/logs"
+mkdir -p "$LOG_DIR"
 
 echo "============================================"
-echo "  infinite-creation Studio 生产模式"
+echo "  infinite-creation Studio 生产模式（单端口）"
 echo "============================================"
 echo ""
 
@@ -55,53 +55,44 @@ if ! command -v pnpm >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "[1/4] 构建 Studio 前端..."
-pnpm --filter studio build || {
-  echo "[错误] 构建失败，请查看上方输出"
-  exit 1
-}
-
-echo "[2/4] 构建 Next 后端（生产）..."
-pnpm build || {
-  echo "[错误] 构建失败，请查看上方输出"
-  exit 1
-}
-
-export NODE_ENV=production
-export PORT="$BACKEND_PORT"
-
-echo "[3/4] 启动后端 ${BACKEND_PORT}（生产模式）..."
-if ! port_in_use "$BACKEND_PORT"; then
-  nohup node server.js > "$BACKEND_LOG" 2> "$BACKEND_ERR_LOG" &
-  wait_for_port "$BACKEND_PORT" 120 "后端" || {
-    echo "[错误] 后端 120 秒内未启动，请查看 logs/studio-backend.log"
+if [ "$REBUILD" = "1" ]; then
+  echo "[1/3] 构建生产产物（next build）..."
+  pnpm build || {
+    echo "[错误] 构建失败，请查看上方输出"
     exit 1
   }
+else
+  echo "[1/3] 跳过构建（默认不重新构建产物；需要重建时请加 --builder 参数）"
+  if [ ! -d ".next" ]; then
+    echo "  [提示] 未发现 .next 生产产物，服务可能无法启动；建议执行：./start-studio-prod.sh --builder"
+  fi
 fi
 
-echo "[4/4] 启动 Studio 静态预览 ${STUDIO_PORT}..."
-if ! port_in_use "$STUDIO_PORT"; then
-  nohup pnpm --filter studio preview > "$STUDIO_LOG" 2> "$STUDIO_ERR_LOG" &
-  wait_for_port "$STUDIO_PORT" 60 "Studio" || {
-    echo "[错误] Studio 60 秒内未启动，请查看 studio/logs/studio-preview.log"
+export NODE_ENV=production
+export PORT="$PORT"
+
+echo "[2/3] 启动统一服务 ${PORT}（生产模式）..."
+if ! port_in_use "$PORT"; then
+  nohup node server.js > "$PROD_LOG" 2> "$PROD_ERR_LOG" &
+  wait_for_port "$PORT" 120 "统一服务" || {
+    echo "[错误] 服务 120 秒内未启动，请查看 $PROD_ERR_LOG"
     exit 1
   }
+else
+  echo "  [提示] 端口 ${PORT} 已有服务在运行，跳过启动"
 fi
 
 LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || echo "本机内网IP")"
 
+echo "[3/3] 完成"
 echo ""
-echo "  Studio（生产模式）"
-echo "  http://127.0.0.1:${STUDIO_PORT}"
-echo "  局域网：http://${LAN_IP}:${STUDIO_PORT}"
-echo ""
-echo "  后端"
-echo "  http://127.0.0.1:${BACKEND_PORT}"
-echo "  局域网：http://${LAN_IP}:${BACKEND_PORT}"
+echo "  Studio（生产模式，页面 + API 同端口）"
+echo "  http://127.0.0.1:${PORT}"
+echo "  局域网：http://${LAN_IP}:${PORT}"
 echo ""
 echo "  日志"
-echo "  ${BACKEND_LOG}"
-echo "  ${STUDIO_LOG}"
+echo "  ${PROD_LOG}"
+echo "  ${PROD_ERR_LOG}"
 echo ""
 echo "停止服务请运行 stop-studio.sh"
 exit 0

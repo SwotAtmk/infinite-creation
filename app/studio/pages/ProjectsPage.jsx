@@ -507,7 +507,7 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
         </div>
 
         {listLoading ? (
-          <CardSkeletons masonry={isPortfolio} />
+          <CardSkeletons masonry />
         ) : isPortfolio ? (
           feed.length ? (
             // 时间序瀑布流：按最矮列优先分配（行优先），新→旧从左到右、从上到下排列
@@ -518,6 +518,7 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
                 <ProjectCard
                   project={it.project}
                   showType
+                  masonry
                   onOpen={onOpen}
                   onDelete={features.buttons?.delete !== false ? del : null}
                 />
@@ -812,15 +813,30 @@ function CardSkeletons({ count = 6, masonry = false }) {
   );
 }
 
-function ProjectCard({ project: p, showType, onOpen, onDelete }) {
+function ProjectCard({ project: p, showType, onOpen, onDelete, masonry = false }) {
+  // 瀑布流模式：海报按原图宽高比撑开卡片（加载后测量），未加载前先用 16:9 占位
+  const [posterRatio, setPosterRatio] = useState(null);
   return (
     <article className="panel panel-hover group relative overflow-hidden">
       <button type="button" onClick={() => onOpen(p)} className="block w-full text-left">
-        <div className="media-hover relative aspect-video overflow-hidden bg-black/40">
+        <div
+          className="media-hover relative overflow-hidden bg-black/40"
+          style={masonry && posterRatio ? { aspectRatio: String(posterRatio) } : undefined}
+        >
           {p.poster ? (
-            <img src={fileUrl(p.id, p.poster)} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+            <img
+              src={fileUrl(p.id, p.poster)}
+              alt={p.name}
+              loading="lazy"
+              className="h-full w-full object-cover"
+              onLoad={(e) => {
+                if (masonry && e.currentTarget.naturalWidth) {
+                  setPosterRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight);
+                }
+              }}
+            />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[radial-gradient(120%_120%_at_30%_0%,rgba(255,255,255,.05),transparent_60%)] text-[var(--fg-4)]">
+            <div className="flex aspect-video h-full w-full flex-col items-center justify-center gap-2 bg-[radial-gradient(120%_120%_at_30%_0%,rgba(255,255,255,.05),transparent_60%)] text-[var(--fg-4)]">
               <Clapperboard size={22} />
               <span className="text-[10.5px]">尚无预览</span>
             </div>
@@ -864,11 +880,14 @@ function ProjectCard({ project: p, showType, onOpen, onDelete }) {
 }
 
 function ProjectGrid({ projects, showType, onOpen, onDelete }) {
+  // 与作品集一致的行序瀑布流：海报按原图宽高比错落展示
   return (
-    <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
-      {projects.map((p) => (
-        <ProjectCard key={p.id} project={p} showType={showType} onOpen={onOpen} onDelete={onDelete} />
-      ))}
-    </div>
+    <MasonryGrid
+      items={projects}
+      getKey={(p) => p.id}
+      renderItem={(p) => (
+        <ProjectCard project={p} showType={showType} onOpen={onOpen} onDelete={onDelete} masonry />
+      )}
+    />
   );
 }

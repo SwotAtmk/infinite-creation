@@ -894,7 +894,7 @@ export default function ShotsPage({ projectId, chapters = [], cursorId, onCursor
                       <span className="text-[11.5px] text-[var(--fg-4)]">（无参考素材，Agent 会按文本推断）</span>
                     )}
 
-                    <details className="group rounded-xl border border-[var(--line)] bg-white/[0.015]">
+                    <details open className="group rounded-xl border border-[var(--line)] bg-white/[0.015]">
                       <summary className="flex cursor-pointer items-center justify-between px-3 py-2 text-[11.5px] text-[var(--fg-3)] transition-colors hover:text-[var(--fg-2)]">
                         提示词 & 分镜脚本
                         <ChevronDown size={13} className="transition-transform group-open:rotate-180" />

@@ -377,28 +377,29 @@ export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, i
 
 // 行序瀑布流：严格按阅读顺序填充——第 1~N 个填第一行（左→右），接着填第二行，从上往下。
 // 每列独立纵向堆叠，卡片高度仍随素材原始宽高比错落；列数随容器宽度变化。
-export function MasonryGrid({ items, getKey, renderItem, className }) {
+export function MasonryGrid({ items, getKey, renderItem, className, maxCols = 4 }) {
   const containerRef = useRef(null);
   const [cols, setCols] = useState(1);
 
-  // 列数随容器宽度变化（与原 sm/lg/xl 断点视觉一致）
+  // 列数随容器宽度变化（与原 sm/lg/xl 断点视觉一致）；maxCols 限制上限（大卡片场景用）
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return undefined;
     const ro = new ResizeObserver((entries) => {
       const w = entries[0].contentRect.width;
-      const next = w < 560 ? 1 : w < 840 ? 2 : w < 1060 ? 3 : 4;
+      const raw = w < 560 ? 1 : w < 840 ? 2 : w < 1060 ? 3 : 4;
+      const next = Math.min(raw, maxCols);
       setCols((prev) => (prev === next ? prev : next));
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [maxCols]);
 
   // 第 i 个进第 (i % cols) 列：先填满一行再填下一行
   const buckets = useMemo(() => {
     const out = Array.from({ length: cols }, () => []);
     items.forEach((it, i) => {
-      out[i % cols].push({ key: String(getKey(it)), node: renderItem(it) });
+      out[i % cols].push({ key: String(getKey(it, i)), node: renderItem(it, i) });
     });
     return out;
   }, [items, cols, getKey, renderItem]);

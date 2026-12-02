@@ -16,7 +16,7 @@ const MODES = [
 export default function VideoGenPage() {
   const toast = useToast();
   const projectId = useAutoProject('video', '视频生成');
-  const { assets, reload } = useAssets(projectId, 'video');
+  const { assets, reload, loading } = useAssets(projectId, 'video');
   const { jobs, reloadJobs } = useJobs(projectId);
 
   const [mode, setMode] = useState('reference');
@@ -270,6 +270,7 @@ export default function VideoGenPage() {
           assets={assets}
           kind="video"
           masonry
+          loading={loading}
           jobs={jobs}
           onRetry={retry}
           onChanged={() => {

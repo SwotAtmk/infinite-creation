@@ -1,11 +1,11 @@
 // 简单工作台共享逻辑：用户不感知项目，自动复用/创建该类型的隐藏项目，
 // 并轮询资产与任务，把生成结果以统一卡片展示。
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Download, FileAudio, Maximize2, RefreshCw, Square, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { fileUrl, STATUS_TEXT } from '../lib/format.js';
-import { Button, EmptyState, Spinner, StatusPill } from './ui.jsx';
+import { Button, EmptyState, Skeleton, Spinner, StatusPill } from './ui.jsx';
 import { ImageLightbox } from './media.jsx';
 import { Modal } from './overlays.jsx';
 import { useToast } from './toast.jsx';
@@ -40,6 +40,8 @@ export function useAutoProject(type, defaultName) {
 
 export function useAssets(projectId, category) {
   const [assets, setAssets] = useState([]);
+  // 首屏加载中：项目 id 就绪且首次请求返回前为 true，列表先显示微光骨架
+  const [loading, setLoading] = useState(true);
   const load = useCallback(() => {
     if (!projectId) {
       setAssets([]);
@@ -51,7 +53,8 @@ export function useAssets(projectId, category) {
       .then((a) => setAssets(Array.isArray(a)
         ? [...a].sort((x, y) => (y.created_at || 0) - (x.created_at || 0) || (y.updated_at || 0) - (x.updated_at || 0))
         : []))
-      .catch(() => setAssets([]));
+      .catch(() => setAssets([]))
+      .finally(() => setLoading(false));
   }, [projectId, category]);
 
   useEffect(() => {
@@ -60,7 +63,7 @@ export function useAssets(projectId, category) {
     return () => clearInterval(t);
   }, [load]);
 
-  return { assets, reload: load };
+  return { assets, reload: load, loading };
 }
 
 export function useJobs(projectId) {
@@ -292,7 +295,40 @@ export function MediaCard({ projectId, asset, kind, activeJobId, onRetry, onChan
   );
 }
 
-export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, icon: Icon, emptyTitle = '暂无生成结果', emptyDescription, masonry = false }) {
+const SKELETON_RATIOS = ['aspect-[3/4]', 'aspect-video', 'aspect-square', 'aspect-[4/5]'];
+
+function SkeletonCard({ ratio }) {
+  return (
+    <div className="panel overflow-hidden">
+      <Skeleton className={clsx('w-full rounded-none', ratio)} />
+      <div className="flex flex-col gap-2 p-3">
+        <Skeleton className="h-3.5 w-2/3" />
+        <Skeleton className="h-3 w-1/3" />
+      </div>
+    </div>
+  );
+}
+
+// 列表首屏骨架：微光扫过动画，瀑布流模式用错落宽高比贴近真实布局
+function MediaSkeletons({ masonry, count = 8 }) {
+  const items = Array.from({ length: count }, (_, i) => ({
+    id: i,
+    ratio: masonry ? SKELETON_RATIOS[i % SKELETON_RATIOS.length] : 'aspect-video',
+  }));
+  if (!masonry) {
+    return (
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
+        {items.map((it) => <SkeletonCard key={it.id} ratio={it.ratio} />)}
+      </div>
+    );
+  }
+  return <MasonryGrid items={items} getKey={(it) => it.id} renderItem={(it) => <SkeletonCard ratio={it.ratio} />} />;
+}
+
+export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, icon: Icon, emptyTitle = '暂无生成结果', emptyDescription, masonry = false, loading = false }) {
+  if (loading && !assets.length) {
+    return <MediaSkeletons masonry={masonry} />;
+  }
   if (!assets.length) {
     return (
       <div className="panel">
@@ -300,11 +336,27 @@ export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, i
       </div>
     );
   }
+  if (masonry) {
+    // 瀑布流：按时间序放入最矮列（行优先），图片/视频按原始宽高比撑开卡片
+    return (
+      <MasonryGrid items={assets} getKey={(a) => a.id} renderItem={(a) => {
+        const job = activeJobForAsset(jobs, a.id);
+        return (
+          <MediaCard
+            projectId={projectId}
+            asset={a}
+            kind={kind}
+            activeJobId={job ? job.id : ''}
+            onRetry={onRetry}
+            onChanged={onChanged}
+            masonry
+          />
+        );
+      }} />
+    );
+  }
   return (
-    // 瀑布流（masonry）：多列布局，图片/视频按素材原始宽高比撑开卡片；默认保持等高网格
-    <div className={masonry
-      ? 'columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 [&>*]:mb-4 [&>*]:break-inside-avoid'
-      : 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]'}>
+    <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
       {assets.map((a) => {
         const job = activeJobForAsset(jobs, a.id);
         return (
@@ -316,10 +368,51 @@ export function MediaGrid({ projectId, assets, kind, jobs, onRetry, onChanged, i
             activeJobId={job ? job.id : ''}
             onRetry={onRetry}
             onChanged={onChanged}
-            masonry={masonry}
           />
         );
       })}
+    </div>
+  );
+}
+
+// 行序瀑布流：严格按阅读顺序填充——第 1~N 个填第一行（左→右），接着填第二行，从上往下。
+// 每列独立纵向堆叠，卡片高度仍随素材原始宽高比错落；列数随容器宽度变化。
+export function MasonryGrid({ items, getKey, renderItem, className }) {
+  const containerRef = useRef(null);
+  const [cols, setCols] = useState(1);
+
+  // 列数随容器宽度变化（与原 sm/lg/xl 断点视觉一致）
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0].contentRect.width;
+      const next = w < 560 ? 1 : w < 840 ? 2 : w < 1060 ? 3 : 4;
+      setCols((prev) => (prev === next ? prev : next));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // 第 i 个进第 (i % cols) 列：先填满一行再填下一行
+  const buckets = useMemo(() => {
+    const out = Array.from({ length: cols }, () => []);
+    items.forEach((it, i) => {
+      out[i % cols].push({ key: String(getKey(it)), node: renderItem(it) });
+    });
+    return out;
+  }, [items, cols, getKey, renderItem]);
+
+  if (!items.length) return null;
+  return (
+    <div ref={containerRef} className={clsx('flex items-start gap-4', className)}>
+      {buckets.map((col, ci) => (
+        <div key={ci} className="flex min-w-0 flex-1 flex-col gap-4">
+          {col.map(({ key, node }) => (
+            <div key={key}>{node}</div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

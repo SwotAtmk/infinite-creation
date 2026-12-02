@@ -56,7 +56,8 @@ export function FileDrop({ onFiles, accept, multiple = false, title = '拖拽文
   );
 }
 
-const LIGHTBOX_MIN_SCALE = 1;
+// 下限 25%：允许缩到适应窗口之下（弹窗里的图通常已缩小到窗口内，100% 指适应窗口的比例）
+const LIGHTBOX_MIN_SCALE = 0.25;
 const LIGHTBOX_MAX_SCALE = 8;
 
 export function ImageLightbox({ open, onOpenChange, src, title, subtitle }) {

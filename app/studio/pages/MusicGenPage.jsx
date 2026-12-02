@@ -9,7 +9,7 @@ import { useToast } from '../components/toast.jsx';
 export default function MusicGenPage() {
   const toast = useToast();
   const projectId = useAutoProject('music', '音乐生成');
-  const { assets, reload } = useAssets(projectId, 'music');
+  const { assets, reload, loading } = useAssets(projectId, 'music');
   const { jobs, reloadJobs } = useJobs(projectId);
   const [caption, setCaption] = useState('');
   const [lyrics, setLyrics] = useState('');
@@ -98,6 +98,7 @@ export default function MusicGenPage() {
           projectId={projectId}
           assets={assets}
           kind="audio"
+          loading={loading}
           jobs={jobs}
           onRetry={retry}
           onChanged={() => {

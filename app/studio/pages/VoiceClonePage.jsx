@@ -9,7 +9,7 @@ import { useToast } from '../components/toast.jsx';
 export default function VoiceClonePage() {
   const toast = useToast();
   const projectId = useAutoProject('tts_clone', '音色克隆');
-  const { assets, reload } = useAssets(projectId, 'voice');
+  const { assets, reload, loading } = useAssets(projectId, 'voice');
   const { jobs, reloadJobs } = useJobs(projectId);
   const [text, setText] = useState('');
   const [refVoice, setRefVoice] = useState(null);
@@ -137,6 +137,7 @@ export default function VoiceClonePage() {
           projectId={projectId}
           assets={assets}
           kind="audio"
+          loading={loading}
           jobs={jobs}
           onRetry={retry}
           onChanged={() => {

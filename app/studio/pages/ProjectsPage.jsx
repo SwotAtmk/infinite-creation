@@ -15,7 +15,7 @@ import { Badge, Button, EmptyState, Field, Input, Select, Skeleton, StatusPill, 
 import { Drawer, FormSection } from '../components/overlays.jsx';
 import ReferencePicker from '../components/ReferencePicker.jsx';
 import StylePicker, { StyleChip } from '../components/StylePicker.jsx';
-import { MediaCard } from '../components/simpleStudio.jsx';
+import { MediaCard, MasonryGrid } from '../components/simpleStudio.jsx';
 import { useToast } from '../components/toast.jsx';
 
 const PAGE_SIZE = 10;
@@ -510,11 +510,12 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
           <CardSkeletons masonry={isPortfolio} />
         ) : isPortfolio ? (
           feed.length ? (
-            // 瀑布流：多列布局，卡片按内容自然高度排布，图片/视频按原始宽高比撑开
-            <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
-              {feed.map((it) => (it.kind === 'project' ? (
+            // 时间序瀑布流：按最矮列优先分配（行优先），新→旧从左到右、从上到下排列
+            <MasonryGrid
+              items={feed}
+              getKey={(it) => (it.kind === 'project' ? 'p-' + it.project.id : 'w-' + it.work.id)}
+              renderItem={(it) => (it.kind === 'project' ? (
                 <ProjectCard
-                  key={'p-' + it.project.id}
                   project={it.project}
                   showType
                   onOpen={onOpen}
@@ -522,7 +523,6 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
                 />
               ) : (
                 <MediaCard
-                  key={'w-' + it.work.id}
                   projectId={it.work.project_id}
                   asset={it.work}
                   kind={workKind(it.work)}
@@ -530,8 +530,8 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
                   onRetry={retryWork}
                   onChanged={refreshWorks}
                 />
-              )))}
-            </div>
+              ))}
+            />
           ) : (
             <div className="panel">
               <EmptyState

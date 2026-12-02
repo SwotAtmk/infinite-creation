@@ -12,7 +12,7 @@ import { RATIO_SELECT_ITEMS } from '../components/visuals.jsx';
 export default function ImageGenPage() {
   const toast = useToast();
   const projectId = useAutoProject('image', '图片生成');
-  const { assets, reload } = useAssets(projectId, 'other');
+  const { assets, reload, loading } = useAssets(projectId, 'other');
   const { jobs, reloadJobs } = useJobs(projectId);
   const [mode, setMode] = useState('t2i');
   const [prompt, setPrompt] = useState('');
@@ -165,6 +165,7 @@ export default function ImageGenPage() {
           assets={assets}
           kind="image"
           masonry
+          loading={loading}
           jobs={jobs}
           onRetry={retry}
           onChanged={() => {

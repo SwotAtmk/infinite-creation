@@ -9,7 +9,7 @@ import { useToast } from '../components/toast.jsx';
 export default function VoiceDesignPage() {
   const toast = useToast();
   const projectId = useAutoProject('tts', '音色设计');
-  const { assets, reload } = useAssets(projectId, 'voice');
+  const { assets, reload, loading } = useAssets(projectId, 'voice');
   const { jobs, reloadJobs } = useJobs(projectId);
   const [text, setText] = useState('');
   const [desc, setDesc] = useState('');
@@ -87,6 +87,7 @@ export default function VoiceDesignPage() {
           projectId={projectId}
           assets={assets}
           kind="audio"
+          loading={loading}
           jobs={jobs}
           onRetry={retry}
           onChanged={() => {

@@ -6,7 +6,7 @@ import {
   Plus, RefreshCw, Save, Search, Sparkles, Square, Trash2, Users, WandSparkles, X,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { Badge, Button, EmptyState, Field, Input, Spinner, StatusPill, Textarea } from '../components/ui.jsx';
+import { Badge, Button, EmptyState, Field, Input, Skeleton, Spinner, StatusPill, Textarea } from '../components/ui.jsx';
 import { Modal } from '../components/overlays.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import { useJobs } from '../components/simpleStudio.jsx';
@@ -126,9 +126,56 @@ function EditorTab({ label, value, onChange, onSave, emptyHint }) {
   );
 }
 
+// 列表态骨架：微光扫过，卡片外形与真实小说卡一致
+function NovelListSkeleton({ count = 8 }) {
+  return (
+    <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="panel overflow-hidden">
+          <Skeleton className="aspect-[16/9] w-full rounded-none" />
+          <div className="flex flex-col gap-2 p-3.5">
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// 写作台骨架：模拟 头部信息栏 + 顶部菜单栏 + 正文区
+function NovelDetailSkeleton() {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="panel flex items-center justify-between gap-4 px-5 py-4">
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-5 w-52" />
+          <Skeleton className="h-3 w-80" />
+        </div>
+        <Skeleton className="h-8 w-28 rounded-xl" />
+      </div>
+      <div className="panel flex items-center gap-2 px-3 py-2">
+        {[72, 60, 60, 68].map((w, i) => (
+          <Skeleton key={i} className="h-7 rounded-lg" style={{ width: w }} />
+        ))}
+      </div>
+      <div className="panel flex flex-col gap-3.5 p-5">
+        {[92, 100, 76, 100, 88, 64].map((w, i) => (
+          <Skeleton key={i} className="h-4" style={{ width: w + '%' }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function NovelPage({ onOpenAgentProject }) {
   const toast = useToast();
   const [novels, setNovels] = useState([]);
+  // 首屏加载：列表请求返回前列表先显示微光骨架
+  const [novelsLoading, setNovelsLoading] = useState(true);
+  // 打开某本小说时：写作台详情请求返回前显示骨架
+  const [detailLoading, setDetailLoading] = useState(false);
   const [selected, setSelected] = useState(null); // { id, project, structure, characters, memory, chapters, activeJob }
   const [showNew, setShowNew] = useState(false);
   const [panel, setPanel] = useState('chapters');
@@ -148,13 +195,23 @@ export default function NovelPage({ onOpenAgentProject }) {
   const running = novelJobs.find((j) => j.status === 'running' || j.status === 'queued');
 
   const loadNovels = useCallback(async () => {
-    const arr = await api.get('/api/projects?type=novel');
-    setNovels(Array.isArray(arr?.items) ? arr.items : (Array.isArray(arr) ? arr : []));
+    try {
+      const arr = await api.get('/api/projects?type=novel');
+      setNovels(Array.isArray(arr?.items) ? arr.items : (Array.isArray(arr) ? arr : []));
+    } finally {
+      setNovelsLoading(false);
+    }
   }, []);
 
+  // 打开写作：请求返回前显示写作台骨架
   const loadSelected = useCallback(async (id) => {
-    const data = await api.get('/api/projects/' + id + '/novel');
-    setSelected({ ...data, id: data?.project?.id || id });
+    setDetailLoading(true);
+    try {
+      const data = await api.get('/api/projects/' + id + '/novel');
+      setSelected({ ...data, id: data?.project?.id || id });
+    } finally {
+      setDetailLoading(false);
+    }
   }, []);
 
   async function delNovel(n) {
@@ -287,6 +344,16 @@ export default function NovelPage({ onOpenAgentProject }) {
     startStep('extend', '', message);
   }
 
+  // —— 写作台加载态：点开小说后详情请求返回前先显示骨架 ——
+  if (!selected && detailLoading) {
+    return (
+      <>
+        <NovelDetailSkeleton />
+        <NewNovelModal open={showNew} onClose={() => setShowNew(false)} onCreate={(p) => loadSelected(p.id)} />
+      </>
+    );
+  }
+
   // —— 列表态 ——
   if (!selected) {
     return (
@@ -297,7 +364,9 @@ export default function NovelPage({ onOpenAgentProject }) {
           icon={<Feather size={22} className="text-[var(--accent)]" />}
           actions={<Button onClick={() => setShowNew(true)}><Plus size={14} />新建小说</Button>}
         />
-        {novels.length === 0 ? (
+        {novelsLoading ? (
+          <NovelListSkeleton />
+        ) : novels.length === 0 ? (
           <div className="panel p-6">
             <EmptyState icon={BookOpen} title="还没有小说" description="点击右上角「新建小说」开始" />
           </div>

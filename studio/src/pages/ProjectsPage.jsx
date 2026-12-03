@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { ArrowUpRight, Clapperboard, Film, Image as ImageIcon, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Clapperboard, Film, Image as ImageIcon, Layers, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import { api, uploadForm } from '../lib/api.js';
 import { fileUrl, fmtRelative, STATUS_TEXT } from '../lib/format.js';
 import {
-  STYLE_OPTIONS,
   STYLE_CUSTOM,
   resolveStyle,
   VIDEO_RESOLUTION_CUSTOM,
+  IMAGE_RESOLUTION_ITEMS,
   PROJECT_TYPE_LABEL,
 } from '../lib/shared.js';
 import { RESOLUTION_SELECT_ITEMS, RATIO_SELECT_ITEMS, MetaItem } from '../components/visuals.jsx';
 import { Badge, Button, EmptyState, Field, Input, Select, Skeleton, StatusPill, Switch, Textarea } from '../components/ui.jsx';
 import { Drawer, FormSection } from '../components/overlays.jsx';
 import ReferencePicker from '../components/ReferencePicker.jsx';
+import StylePicker, { StyleChip } from '../components/StylePicker.jsx';
 import { MediaCard } from '../components/simpleStudio.jsx';
 import { useToast } from '../components/toast.jsx';
 
@@ -59,8 +60,13 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
   const [agentProjects, setAgentProjects] = useState([]);
   const [agentLoading, setAgentLoading] = useState(false);
 
-  const [form, setForm] = useState({ name: '', novel: '', scriptMode: 'auto', script: '', style: '', customStyle: '', res: '480P', ratio: '16:9', cw: '', ch: '', enableBgm: true, enableSubtitles: true });
+  // 一个内容框：自动模式当小说原文，剧本模式当剧本内容
+  const [form, setForm] = useState({ name: '', novel: '', scriptMode: 'auto', style: '', customStyle: '', res: '480P', ratio: '16:9', cw: '', ch: '', imageRes: '1K', enableBgm: true, enableSubtitles: true });
   const [refs, setRefs] = useState([]);
+  // 上传 txt 的解析结果（不在输入框预览全文，创建时优先使用它）
+  const novelFileRef = useRef(null);
+  const [uploadedNovel, setUploadedNovel] = useState(null);
+  const [novelBusy, setNovelBusy] = useState(false);
 
   const query = (page) =>
     '/api/projects?page=' + page + '&pageSize=' + PAGE_SIZE + (typeParam ? '&type=' + encodeURIComponent(typeParam) : '');
@@ -195,21 +201,44 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
     setCreateOpen(true);
   }
 
+  // 上传 txt：交给后端解析（不在 textarea 里预览全文），只保留统计与正文用于创建
+  async function pickNovelFile(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = ''; // 允许重复选择同名文件
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    setNovelBusy(true);
+    try {
+      const r = await uploadForm('/api/novel/parse', fd);
+      setUploadedNovel({ name: file.name, novel: r.novel || '', chars: r.chars || 0, chapterCount: r.chapterCount || 0 });
+      // 项目名还空着时，用文件名兜底，省一步输入
+      setForm((f) => (f.name.trim() ? f : { ...f, name: f.name || file.name.replace(/\.txt$/i, '') }));
+    } catch (err) {
+      toast.error('上传小说失败：' + err.message);
+    } finally {
+      setNovelBusy(false);
+    }
+  }
+
   async function create() {
-    if (!form.name.trim() || !form.novel.trim()) return;
-    if (form.scriptMode === 'own' && !form.script.trim()) return;
+    if (!form.name.trim() || !(uploadedNovel?.novel || form.novel.trim())) return;
     setBusy(true);
     try {
+      const content = uploadedNovel ? uploadedNovel.novel : form.novel;
+      const ownScript = form.scriptMode === 'own';
       const p = await api.post('/api/projects', {
         name: form.name.trim(),
-        novel: form.novel,
-        auto_script: form.scriptMode === 'auto',
-        script: form.scriptMode === 'own' ? form.script : '',
+        // 剧本模式：内容即剧本（只建 1 章）；否则内容即小说原文（按章节标题拆章）
+        novel: ownScript ? '' : content,
+        script: ownScript ? content : '',
+        auto_script: !ownScript,
         style: resolveStyle(form.style, form.customStyle),
         video_resolution: form.res,
         video_aspect_ratio: form.ratio,
         video_width: Number(form.cw) || 0,
         video_height: Number(form.ch) || 0,
+        image_resolution: form.imageRes,
         enable_bgm: form.enableBgm,
         enable_subtitles: form.enableSubtitles,
       });
@@ -219,6 +248,8 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
         if (refs.length) {
           const chapters = await api.get('/api/projects/' + p.id + '/chapters');
           const chapterId = (chapters[0] && chapters[0].id) || '';
+          // 拆成多章时参考图标记为共享：所有章节的生成都能用到（单章场景保持原行为）
+          const shared = chapters.length > 1;
           for (const it of refs) {
             const fd = new FormData();
             fd.append('file', it.file);
@@ -226,6 +257,7 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
             fd.append('category', it.category || 'other');
             fd.append('chapter_id', chapterId);
             fd.append('description', it.description || '');
+            if (shared) fd.append('shared', '1');
             await uploadForm('/api/projects/' + p.id + '/references', fd);
           }
         }
@@ -247,17 +279,18 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
       name: '',
       novel: '',
       scriptMode: defaults?.autoScript === false ? 'own' : 'auto',
-      script: '',
       style: '',
       customStyle: '',
       res: defaults?.resolution || '480P',
       ratio: defaults?.aspectRatio || '16:9',
       cw: defaults?.width ? String(defaults.width) : '',
       ch: defaults?.height ? String(defaults.height) : '',
+      imageRes: defaults?.imageResolution || '1K',
       enableBgm: defaults?.enableBgm !== false,
       enableSubtitles: defaults?.enableSubtitles !== false,
     });
     setRefs([]);
+    setUploadedNovel(null);
   }
 
   async function del(p) {
@@ -329,7 +362,7 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
     toast.success('已重新提交生成任务');
   }
 
-  const canCreate = !!form.name.trim() && !!form.novel.trim() && (form.scriptMode === 'auto' || !!form.script.trim());
+  const canCreate = !!form.name.trim() && !!(uploadedNovel?.novel || form.novel.trim());
 
   useEffect(() => {
     let alive = true;
@@ -485,14 +518,18 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
 
       <Drawer
         open={createOpen}
-        onOpenChange={(o) => !busy && setCreateOpen(o)}
+        onOpenChange={(o) => {
+          if (busy) return;
+          if (!o) setUploadedNovel(null);
+          setCreateOpen(o);
+        }}
         title="新建项目"
         description="故事原文决定后续所有章节与分镜，尽量粘贴完整、连贯的文本。"
         width={640}
         scrollHint="下面还有参数"
         footer={
           <>
-            <span className="mr-auto text-[11px] text-[var(--fg-4)]">{form.novel.length.toLocaleString()} 字</span>
+            <span className="mr-auto text-[11px] text-[var(--fg-4)]">{(uploadedNovel?.chars || form.novel.length).toLocaleString()} 字</span>
             <Button variant="ghost" size="md" disabled={busy} onClick={() => setCreateOpen(false)}>
               取消
             </Button>
@@ -513,20 +550,11 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
                 placeholder="例如：长夜将尽"
               />
             </Field>
-            <Field label="小说原文 / 故事描述" required hint="支持整本小说或一段梗概；后续可在章节管理里按章编辑。">
-              <Textarea
-                rows={10}
-                value={form.novel}
-                onChange={(e) => setForm({ ...form, novel: e.target.value })}
-                placeholder="粘贴小说原文，或写一句话描述你想拍的故事…"
-                className="min-h-[190px]"
-              />
-            </Field>
             <Field
               label="剧本"
               hint={form.scriptMode === 'auto'
                 ? 'Agent 会先从小说写剧本，再按剧本拆分镜；创建后也可在章节「剧本」里修改。'
-                : '多章请用「第N章」标题分隔，并与小说章节一一对应；单章可直接粘贴整段剧本。'}
+                : '剧本模式只创建 1 个章节：整段剧本就是该章内容，不再按小说拆章。'}
             >
               <div className="flex flex-wrap gap-1.5">
                 <StyleChip active={form.scriptMode === 'auto'} onClick={() => setForm({ ...form, scriptMode: 'auto' })}>
@@ -537,17 +565,57 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
                 </StyleChip>
               </div>
             </Field>
-            {form.scriptMode === 'own' ? (
-              <Field label="剧本内容" required hint={form.script ? form.script.length.toLocaleString() + ' 字' : undefined}>
+            <Field
+              label={form.scriptMode === 'own' ? '剧本内容' : '小说原文 / 故事描述'}
+              required
+              hint={form.scriptMode === 'own'
+                ? '整段剧本就是一个章节；可直接粘贴，或上传 txt 剧本文件。'
+                : '支持粘贴整本小说或一句话描述；上传 txt 会按「第X章」一级标题拆章，无标题时按约 6000 字按段落累计拆章。'}
+              action={
+                <>
+                  <Button size="xs" variant="ghost" loading={novelBusy} onClick={() => novelFileRef.current?.click()}>
+                    <Upload size={12} />
+                    上传 txt
+                  </Button>
+                  <input
+                    ref={novelFileRef}
+                    type="file"
+                    accept=".txt,text/plain"
+                    className="hidden"
+                    onChange={pickNovelFile}
+                  />
+                </>
+              }
+            >
+              {uploadedNovel ? (
+                // 上传成功后不再显示输入框：只展示文件信息与「更换 / 取消」，取消即回到手动粘贴
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] bg-white/[0.03] px-3.5 py-3">
+                  <Upload size={14} className="shrink-0 text-[var(--accent)]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 truncate text-[13px] text-[var(--fg)]">{uploadedNovel.name}</p>
+                    <p className="m-0 mt-0.5 text-[11.5px] text-[var(--fg-3)]">
+                      {uploadedNovel.chars.toLocaleString()} 字
+                      {form.scriptMode === 'own' ? '' : ' · 将拆分为 ' + uploadedNovel.chapterCount + ' 章'}
+                      {' · 取消后可手动粘贴'}
+                    </p>
+                  </div>
+                  <Button size="xs" variant="ghost" onClick={() => novelFileRef.current?.click()} disabled={novelBusy}>
+                    更换
+                  </Button>
+                  <Button size="xs" variant="ghost" onClick={() => setUploadedNovel(null)} disabled={novelBusy}>
+                    取消
+                  </Button>
+                </div>
+              ) : (
                 <Textarea
-                  rows={8}
-                  value={form.script}
-                  onChange={(e) => setForm({ ...form, script: e.target.value })}
-                  placeholder="粘贴现成剧本…"
-                  className="min-h-[150px]"
+                  rows={10}
+                  value={form.novel}
+                  onChange={(e) => setForm({ ...form, novel: e.target.value })}
+                  placeholder={form.scriptMode === 'own' ? '粘贴现成剧本…' : '粘贴小说原文，或写一句话描述你想拍的故事…'}
+                  className="min-h-[190px]"
                 />
-              </Field>
-            ) : null}
+              )}
+            </Field>
             <p className="m-0 text-[10.5px] leading-relaxed text-[var(--fg-4)]">
             </p>
           </FormSection>
@@ -555,16 +623,7 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
           <div className="hairline" />
 
           <FormSection index="02" title="画面风格" description="可留空，由 Agent 根据故事推断">
-            <div className="flex flex-wrap gap-1.5">
-              <StyleChip active={form.style === ''} onClick={() => setForm({ ...form, style: '' })}>
-                不指定
-              </StyleChip>
-              {STYLE_OPTIONS.map((s) => (
-                <StyleChip key={s} active={form.style === s} onClick={() => setForm({ ...form, style: s })}>
-                  {s}
-                </StyleChip>
-              ))}
-            </div>
+            <StylePicker value={form.style} onChange={(style) => setForm({ ...form, style })} />
             {form.style === STYLE_CUSTOM ? (
               <Input
                 value={form.customStyle}
@@ -613,10 +672,25 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
             />
           </FormSection>
 
+          <div className="hairline" />
+
+          <FormSection index="04" title="图片参数" description="素材库新建或重新生成的图片使用该档位">
+            <Field
+              label="图片素材分辨率"
+              hint="1K / 2K / 4K，按各素材宽高比自动换算像素（32 的倍数）；后续可在项目设置里修改。"
+            >
+              <Select
+                value={form.imageRes}
+                onChange={(v) => setForm({ ...form, imageRes: v })}
+                items={IMAGE_RESOLUTION_ITEMS}
+              />
+            </Field>
+          </FormSection>
+
           {vision ? (
             <>
               <div className="hairline" />
-              <FormSection index="04" title="参考图片" description="可先跳过，进入项目后再补">
+              <FormSection index="05" title="参考图片" description="可先跳过，进入项目后再补">
                 <ReferencePicker projectId="" items={refs} onChange={setRefs} allowAdd />
               </FormSection>
             </>
@@ -640,23 +714,6 @@ function Stat({ icon: Icon, label, value, tone }) {
         <span className="truncate text-[10.5px] text-[var(--fg-3)]">{label}</span>
       </div>
     </div>
-  );
-}
-
-function StyleChip({ active, onClick, children }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={clsx(
-        'rounded-full border px-3 py-1.5 text-[12px] transition-all duration-150',
-        active
-          ? 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-[var(--accent)]'
-          : 'border-[var(--line)] bg-white/[0.02] text-[var(--fg-3)] hover:border-[var(--line-strong)] hover:text-[var(--fg-2)]',
-      )}
-    >
-      {children}
-    </button>
   );
 }
 

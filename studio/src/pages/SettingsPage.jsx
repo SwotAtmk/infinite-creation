@@ -5,7 +5,6 @@ import {
   Captions,
   CheckCircle2,
   Cloud,
-  Cpu,
   Film,
   Lock,
   Save,
@@ -23,21 +22,20 @@ import {
   HW_DEFAULT_FREE,
   HW_PRESETS,
   RUNNINGHUB_TIERS,
+  RUNNINGHUB_WORKFLOWS,
   comfyBaseUrl,
   hardwareMode,
-  isPresetWorkflows,
   VIDEO_RESOLUTION_CUSTOM,
 } from '../lib/shared.js';
-import { COMFY_PROVIDERS } from '@shared';
 import { Badge, Button, EmptyState, Field, Input, Segmented, Select, Spinner, Switch } from '../components/ui.jsx';
 import { RESOLUTION_SELECT_ITEMS, RATIO_SELECT_ITEMS } from '../components/visuals.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import SkillsPanel from '../components/SkillsPanel.jsx';
 import SkillPipelinePanel from '../components/SkillPipelinePanel.jsx';
 import SubtitlePanel from '../components/SubtitlePanel.jsx';
+import WorkflowConfigPanel from '../components/WorkflowConfigPanel.jsx';
 import { useToast } from '../components/toast.jsx';
 
-const PROVIDER_OPTIONS = COMFY_PROVIDERS.map((p) => ({ value: p.id, label: p.label }));
 const TIER_OPTIONS = RUNNINGHUB_TIERS.map((t) => ({ value: t.id, label: t.label }));
 const REWRITE_LANG_OPTIONS = [
   { value: 'same', label: '与原提示词一致（推荐）' },
@@ -52,7 +50,6 @@ const CATEGORIES = [
   { id: 'llm', label: 'LLM 模型', desc: 'Agent 大脑 · 提示词改写', icon: Sparkles },
   { id: 'subtitle', label: '字幕与语音识别', desc: 'Whisper 模型 · 本地环境', icon: Captions },
   { id: 'agent', label: 'Agent 运行时', desc: '内置 / 外部 CLI · MCP 桥', icon: Bot },
-  { id: 'hardware', label: '硬件适配', desc: '工作流 · 显存策略', icon: Cpu },
   { id: 'skills', label: '技能库', desc: '全局技能包管理', icon: Wand2 },
   { id: 'pipeline', label: '流水线编排', desc: '技能节点 · 导入导出', icon: Workflow, beta: true },
 ];
@@ -85,6 +82,10 @@ export default function SettingsPage({ onBack, publicMode = false }) {
         detectComfy(c.comfyui);
       })
       .catch((e) => setLoadErr(e.message || '未知错误'));
+    api.get('/api/workflows').then(setWorkflows).catch(() => {});
+  }, []);
+
+  const reloadWorkflows = useCallback(() => {
     api.get('/api/workflows').then(setWorkflows).catch(() => {});
   }, []);
 
@@ -223,7 +224,7 @@ export default function SettingsPage({ onBack, publicMode = false }) {
   const hwMode = hardwareMode(cfg);
   const isRunningHub = (cfg.comfyui.provider || 'native') === 'runninghub';
   const dirty = cfg !== savedCfg;
-  const categories = CATEGORIES.filter((c) => c.id !== 'hardware' || !isRunningHub);
+  const categories = CATEGORIES;
   const active = categories.some((c) => c.id === activeCat) ? activeCat : categories[0].id;
 
   // 对外托管模式：密钥、工作流、硬件适配、技能管理都属于管理员范畴，
@@ -262,12 +263,41 @@ export default function SettingsPage({ onBack, publicMode = false }) {
   }
 
   function switchMode(mode) {
+    setTest('');
+    setComfyInfo(null);
+    // 切换执行端时，各任务类型的工作流跟随该端预设：
+    // 只有「自定义且在该端可用」的选择才保留，其余一律回到新执行端的默认工作流，避免下面卡片显示与上方类型不符的节点。
+    const target = mode === 'runninghub' ? RUNNINGHUB_WORKFLOWS : HW_PRESETS[mode];
+    const prev = cfg.workflows || {};
+    const byId = new Map(workflows.map((w) => [w.spec?.id || w.id, w]));
+    const usableHere = (id) => {
+      const w = byId.get(id);
+      if (!w || w.spec?.builtin !== false) return false; // 只保留自定义工作流
+      const sid = String(id);
+      if (mode === 'runninghub') return sid.startsWith('runninghub_');
+      if (sid.startsWith('runninghub_')) return false;
+      const hw = w.spec?.hw;
+      return hw == null || hw === mode;
+    };
+    const next = {};
+    for (const [k, def] of Object.entries(target)) {
+      const cur = prev[k];
+      next[k] = cur && usableHere(cur) ? cur : def;
+    }
+    for (const [k, v] of Object.entries(prev)) {
+      if (!(k in next) && usableHere(v)) next[k] = v;
+    }
+
+    if (mode === 'runninghub') {
+      setCfg({ ...cfg, comfyui: { ...cfg.comfyui, provider: 'runninghub' }, workflows: next });
+      return;
+    }
     const free = cfg.generation.freeAfterEvery;
-    const workflowsNext = isPresetWorkflows(cfg.workflows) ? { ...HW_PRESETS[mode] } : cfg.workflows;
     setCfg({
       ...cfg,
+      comfyui: { ...cfg.comfyui, provider: 'native' },
       hardware: { ...cfg.hardware, mode },
-      workflows: workflowsNext,
+      workflows: next,
       generation: {
         ...cfg.generation,
         freeAfterEvery: free == null || Number(free) === HW_DEFAULT_FREE[hwMode] ? HW_DEFAULT_FREE[mode] : free,
@@ -519,13 +549,13 @@ export default function SettingsPage({ onBack, publicMode = false }) {
           {active === 'comfyui' ? (
             <Section icon={Server} title="ComfyUI 服务" description="生成图片与视频的执行端">
               <Segmented
-                value={cfg.comfyui.provider || 'native'}
-                onChange={(v) => {
-                  setCfg({ ...cfg, comfyui: { ...cfg.comfyui, provider: v } });
-                  setTest('');
-                  setComfyInfo(null);
-                }}
-                options={PROVIDER_OPTIONS}
+                value={isRunningHub ? 'runninghub' : hwMode}
+                onChange={switchMode}
+                options={[
+                  { value: 'nvidia', label: '英伟达 · 原版工作流' },
+                  { value: 'amd', label: 'AMD · GGUF 量化适配' },
+                  { value: 'runninghub', label: 'RunningHub · 云端渲染' },
+                ]}
               />
               <p className="m-0 text-[11px] leading-relaxed text-[var(--fg-4)]">
                 当前执行端：<b className="text-[var(--fg-2)]">{isRunningHub ? '云端渲染' : '本地 ComfyUI'}</b>
@@ -715,6 +745,40 @@ export default function SettingsPage({ onBack, publicMode = false }) {
                   </div>
                 </>
               )}
+
+              <div className="flex flex-col gap-4 border-t border-[var(--line)] pt-4">
+                <p className="m-0 text-[11px] leading-relaxed text-[var(--fg-3)]">
+                  {isRunningHub
+                    ? '云端 RunningHub 使用云端工作流，可在下方查看或自定义各任务类型对应的工作流；保存设置后生效。'
+                    : '默认英伟达原版；AMD 模式额外启用显存释放与分阶段运行的显存 / CK 拦截。为每个任务类型指定 ComfyUI 工作流，可提交自定义工作流并配置输入 / 输出节点；保存设置后生效。'}
+                </p>
+                <WorkflowConfigPanel cfg={cfg} setCfg={setCfg} workflows={workflows} mode={isRunningHub ? 'runninghub' : hwMode} onReloadWorkflows={reloadWorkflows} />
+                {!isRunningHub && hwMode === 'amd' ? (
+                  <div className="flex flex-col gap-2 rounded-xl border border-[color-mix(in_srgb,var(--danger)_25%,transparent)] bg-[color-mix(in_srgb,var(--danger)_5%,transparent)] p-3.5">
+                    <Field
+                      label="每 N 个生成后释放 ComfyUI 显存（0 = 关闭）"
+                      hint="利：避免 AMD Dynamic VRAM 连续生成后逐步变慢。弊：每次释放后下一次生成多花 1 - 3 分钟重载模型。"
+                    >
+                      <Input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={String(cfg.generation.freeAfterEvery ?? 0)}
+                        onChange={(e) =>
+                          setCfg({ ...cfg, generation: { ...cfg.generation, freeAfterEvery: Math.max(0, Math.min(20, Math.round(Number(e.target.value) || 0))) } })
+                        }
+                        className="w-24"
+                      />
+                    </Field>
+                    {comfyInfo && comfyInfo.ok === false ? (
+                      <p className="m-0 text-[11px] text-[var(--fg-3)]">当前 ComfyUI 连接失败，无法判断 Dynamic VRAM 状态，建议先测试连接。</p>
+                    ) : null}
+                    {comfyInfo && comfyInfo.ok && !comfyInfo.dynamicVram && (cfg.generation.freeAfterEvery ?? 0) > 0 ? (
+                      <p className="m-0 text-[11px] text-[var(--accent)]">检测到 ComfyUI 未启用 Dynamic VRAM，连续生成不会产生退化，建议把 N 设为 0。</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
             </Section>
           ) : null}
 
@@ -909,78 +973,6 @@ export default function SettingsPage({ onBack, publicMode = false }) {
                   当前使用内置 openclaude（进程内 SDK），无需额外安装；切换到外部 Agent 后由本机 CLI 接管流水线。
                 </p>
               )}
-            </Section>
-          ) : null}
-
-          {active === 'hardware' ? (
-            <Section icon={Cpu} title="硬件适配" description="只影响实际提交给 ComfyUI 的工作流">
-              <Segmented
-                value={hwMode}
-                onChange={switchMode}
-                options={[
-                  { value: 'nvidia', label: '英伟达 · 原版工作流' },
-                  { value: 'amd', label: 'AMD · GGUF 量化适配' },
-                ]}
-              />
-              <p className="m-0 text-[11px] leading-relaxed text-[var(--fg-3)]">
-                默认英伟达原版；AMD 模式额外启用显存释放与分阶段运行的显存 / CK 拦截。
-              </p>
-
-              {hwMode === 'nvidia' ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="文生图工作流">
-                    <Select
-                      value={cfg.workflows.t2i}
-                      onChange={(v) => setCfg({ ...cfg, workflows: { ...cfg.workflows, t2i: v } })}
-                      items={workflows.filter((w) => w.kind === 't2i' && w.spec?.hw === 'nvidia').map((w) => ({ value: w.spec.id, label: w.name }))}
-                    />
-                  </Field>
-                  <Field label="图生图工作流">
-                    <Select
-                      value={cfg.workflows.i2i}
-                      onChange={(v) => setCfg({ ...cfg, workflows: { ...cfg.workflows, i2i: v } })}
-                      items={workflows.filter((w) => w.kind === 'i2i' && w.spec?.hw === 'nvidia').map((w) => ({ value: w.spec.id, label: w.name }))}
-                    />
-                  </Field>
-                  <ReadonlyRow label="分镜视频" value={cfg.workflows.r2v} />
-                  <ReadonlyRow label="音色设计" value={cfg.workflows.tts} />
-                  <ReadonlyRow label="背景音乐" value={cfg.workflows.music} />
-                </div>
-              ) : (
-                <div className="grid gap-2 rounded-xl border border-[var(--line)] bg-white/[0.015] p-3 text-[11.5px] sm:grid-cols-2">
-                  <ReadonlyRow label="文生图" value={cfg.workflows.t2i} />
-                  <ReadonlyRow label="图生图" value={cfg.workflows.i2i} />
-                  <ReadonlyRow label="分镜视频" value={cfg.workflows.r2v} />
-                  <ReadonlyRow label="音色设计" value={cfg.workflows.tts} />
-                  <ReadonlyRow label="背景音乐" value={cfg.workflows.music} />
-                </div>
-              )}
-
-              {hwMode === 'amd' ? (
-                <div className="flex flex-col gap-2 rounded-xl border border-[color-mix(in_srgb,var(--danger)_25%,transparent)] bg-[color-mix(in_srgb,var(--danger)_5%,transparent)] p-3.5">
-                  <Field
-                    label="每 N 个生成后释放 ComfyUI 显存（0 = 关闭）"
-                    hint="利：避免 AMD Dynamic VRAM 连续生成后逐步变慢。弊：每次释放后下一次生成多花 1 - 3 分钟重载模型。"
-                  >
-                    <Input
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={String(cfg.generation.freeAfterEvery ?? 0)}
-                      onChange={(e) =>
-                        setCfg({ ...cfg, generation: { ...cfg.generation, freeAfterEvery: Math.max(0, Math.min(20, Math.round(Number(e.target.value) || 0))) } })
-                      }
-                      className="w-24"
-                    />
-                  </Field>
-                  {comfyInfo && comfyInfo.ok === false ? (
-                    <p className="m-0 text-[11px] text-[var(--fg-3)]">当前 ComfyUI 连接失败，无法判断 Dynamic VRAM 状态，建议先测试连接。</p>
-                  ) : null}
-                  {comfyInfo && comfyInfo.ok && !comfyInfo.dynamicVram && (cfg.generation.freeAfterEvery ?? 0) > 0 ? (
-                    <p className="m-0 text-[11px] text-[var(--accent)]">检测到 ComfyUI 未启用 Dynamic VRAM，连续生成不会产生退化，建议把 N 设为 0。</p>
-                  ) : null}
-                </div>
-              ) : null}
             </Section>
           ) : null}
 

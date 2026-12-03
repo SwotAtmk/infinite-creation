@@ -2,10 +2,10 @@
 
 # Agent Infinite Creation · Turn Your Stories into a Billion Frames
 
-**Free, open-source, fully automated local-agent video generation ✨**
+**Source-available, free for non-commercial use — fully automated local-agent video generation ✨**
 Upload a novel or script and generate films of any length locally — unattended.
 
-<a href="https://github.com/SwotAtmk/infinite-creation/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/SwotAtmk/infinite-creation?style=for-the-badge&color=F5B700&label=stars"></a> <a href="README.md"><img alt="简体中文" src="https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-555?style=for-the-badge"></a> <a href="https://github.com/SwotAtmk/infinite-creation/blob/main/LICENSE"><img alt="MIT" src="https://img.shields.io/badge/licence-MIT-2EA44F?style=for-the-badge"></a> <a href="https://nodejs.org/"><img alt="Node.js" src="https://img.shields.io/badge/Node.js-%3E%3D22-339933?style=for-the-badge"></a>
+<a href="https://github.com/SwotAtmk/infinite-creation/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/SwotAtmk/infinite-creation?style=for-the-badge&color=F5B700&label=stars"></a> <a href="README.md"><img alt="简体中文" src="https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-555?style=for-the-badge"></a> <a href="https://github.com/SwotAtmk/infinite-creation/blob/main/LICENSE"><img alt="PolyForm-NC 1.0.0" src="https://img.shields.io/badge/licence-PolyForm--NC--1.0.0-4B5563?style=for-the-badge"></a> <a href="https://nodejs.org/"><img alt="Node.js" src="https://img.shields.io/badge/Node.js-%3E%3D22-339933?style=for-the-badge"></a> <a href="https://space.bilibili.com/384196392?spm_id_from=333.1007.0.0"><img alt="我的B站" src="https://img.shields.io/badge/bilibili-SwotAtmk-blue?style=for-the-badge&logo=bilibili&logoColor=%2300A1D6"></a>
 
 </div>
 
@@ -80,7 +80,7 @@ If you or your team find it valuable, sponsoring is the most direct way to keep 
 
 ## What is Agent Infinite Creation
 
-An open-source, local workbench for novel adaptations, comic-drama ads, and story-driven explainer videos. It organizes content analysis, asset management, storyboarding, media generation, cost tracking, and export into one reviewable, resumable production pipeline — no actors, voice actors, directors, or editors required.
+A source-available, local workbench for novel adaptations, comic-drama ads, and story-driven explainer videos. It organizes content analysis, asset management, storyboarding, media generation, cost tracking, and export into one reviewable, resumable production pipeline — no actors, voice actors, directors, or editors required.
 
 - **Two creation workspaces**: **Agent Infinite Creation** (novel / script → long video) and **Rank Shadow** (powered by the lemo-opuscar code-film skill: 66 style templates + any materials + a prompt, with the Agent rendering a styled film locally — no ComfyUI required).
 - **One production chain**: once a novel or script enters a project, the Agent produces the character bible, style guide, character / scene / prop / voice assets, storyboard script, per-shot videos, background music, subtitles, and the final ffmpeg merge.
@@ -199,6 +199,29 @@ It is recommended that those who have ComfyUI related technology can install and
 
 Before using this Agent project tool, it's recommended to manually run all workflows in ComfyUI first (i.e., run through every workflow in the `comfyui_original_workflows/` directory), after which the Agent project tool can perform fully automated generation.
 
+#### AMD GPUs: use the plan3 environment
+
+**On AMD, use plan3 first** — it is the latest optimisation for 7900 XTX / RDNA3 cards (GGUF quantisation + HyperFlow video + VRAM and attention tuning). Both speed and VRAM usage are clearly better than the old Easy setup, so treat it as the recommended configuration rather than falling back to the old workflows.
+
+Environment and workflows: <https://github.com/happymy/MinimaxH3-7900xtx/tree/master/plan3>
+
+Build the ComfyUI environment as that repository describes (custom nodes + models + launch flags) and get the workflows under `plan3/` running, then use them directly with this project:
+
+```bash
+git clone https://github.com/happymy/MinimaxH3-7900xtx.git
+# install dependencies and models per that repo's README, then run the samples in plan3/
+```
+
+This project already ships 11 specs for that set. Pick **AMD** as the hardware mode in settings; the entries with a **`plan3 ·`** prefix are them:
+
+| Feature | Spec |
+|---|---|
+| Text-to-image / image-to-image / background removal | `plan3 · Qwen-Image 2.1 …` (GGUF Q8_0 and Q4_K_M) |
+| Shot video (text / image / first-last frame / omni-reference) | `plan3 · MiniMax H3 …`, routed automatically per shot |
+| Voice design | `plan3 · Qwen3 TTS 音色设计` |
+
+> Note: plan3 models and nodes are **not** interchangeable with the old Easy / int8 setup — do not mix the two sets. The old specs stay in the settings dropdowns in case you need to switch back.
+
 > Voice: MiniMax H3 synthesizes dialogue itself based on "reference voice samples (flac, etc., placed in assets/voice/) + prompt dialogue"; no separate TTS needed.
 
 ### Cloud Compute - RunningHub Native ComfyUI API
@@ -288,12 +311,15 @@ Thank you to these projects for enabling rapid iteration and improvement.
 
 ## Author's Note
 
-Welcome everyone to provide feedback, find and report bugs, and help spread the word. Let's create a better product for more people to discover. The project has just been open-sourced, and there may be many areas that need adjustment and optimization. We welcome everyone to submit issues or make further optimizations based on my work. Thank you to everyone who contributes to this project.
+Welcome everyone to provide feedback, find and report bugs, and help spread the word. Let's create a better product for more people to discover. The project has just been released, and there may be many areas that need adjustment and optimization. We welcome everyone to submit issues or make further optimizations based on my work. Thank you to everyone who contributes to this project.
+
+My Bilibili：[https://space.bilibili.com/384196392?spm_id_from=333.1007.0.0](https://space.bilibili.com/384196392?spm_id_from=333.1007.0.0)
+
 
 ## Acknowledgements
 
 - Thank you to the developer [taoxiangyoushu](https://github.com/taoxiangyoushu) for their contribution to this project. They have integrated the workflow mode of Tusense video + first and last frames and fixed some bugs
-- Thanks to developer [happymy](https://github.com/happymy) for providing the AMD + GGUF adaptation solution and fixing some bugs in the project.
+- Thanks to developer [happymy](https://github.com/happymy) for providing the AMD + GGUF adaptation solution and fixing some bugs in the project. The recommended [plan3 environment](https://github.com/happymy/MinimaxH3-7900xtx/tree/master/plan3) for AMD (GGUF + HyperFlow, the latest optimisation for 7900 XTX) is also theirs; the 11 `plan3 ·` specs bundled here are adapted from that repository.
 - We would like to express our gratitude to the following developers for their contributions to the project: [thrasher824](https://github.com/thrasher824)、[remiliakui](https://github.com/remiliakui)、[ghshhf](https://github.com/ghshhf), [binonxia](https://github.com/binonxia), [anupamme](https://github.com/anupamme)
 
 ## Star History
@@ -306,10 +332,28 @@ Welcome everyone to provide feedback, find and report bugs, and help spread the 
  </picture>
 </a>
 
-## License
+## Feedback
 
-This project is open-sourced under the [MIT License](LICENSE). MIT is the most permissive open-source license — you may use it commercially and create derivative works, but must retain the original statement.
+If you run into problems, find bugs, or want new features, please fill in the [infinite-creation Requirements & Feedback Survey](https://docs.qq.com/form/page/DUGZ6ekNsQ1pma2Zs), or open a [GitHub Issue](https://github.com/SwotAtmk/infinite-creation/issues).
+
+## License & Commercial Use
+
+This project is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (PolyForm-NC 1.0.0) — a **source-available** license, not an OSI-approved open-source license.
+
+- **Free for non-commercial use**: personal study, research, experiment, private entertainment, hobby projects, and use by charitable, educational, public research, public safety or health, environmental, and government organizations are permitted — you may use, modify, and distribute the software at no cost.
+- **Commercial use requires a separate license**: PolyForm-NC grants no commercial rights. Using this project (or a derivative) in paid products or services, offering it as a hosted / SaaS service, or using it in the business operations of a for-profit entity requires a written commercial license.
+- **Keep the notice**: any modified or redistributed copy must retain this license and the `Required Notice: Copyright (c) 2026 SwotAtmk` line.
+
+### Commercial Licensing Requests
+
+Email [swotatmk@foxmail.com](mailto:swotatmk@foxmail.com) and state the purpose in the subject line, for example:
+
+```text
+Commercial License Request - Company/Name - Intended Use
+```
+
+Please include: who will use it, the intended use (product / service form), deployment scale (instances / users), whether it will be offered to third parties, and whether custom development support is needed. I will reply with licensing options and pricing as soon as possible.
 
 Copyright (c) 2026 SwotAtmk
 
-> Note: Some skills in the `skills/` directory originate from the MiniMax-H3 official repository, and the `vendor/` directory contains third-party code. These are not covered by this project's MIT license — please follow their respective licensing terms.
+> Note: Some skills in the `skills/` directory originate from the MiniMax-H3 official repository, and the `vendor/` directory contains third-party code. These are not covered by this project's PolyForm-NC 1.0.0 license — please follow their respective licensing terms (for example, `skills/short-drama-*` and `skills/lemo-opuscar` remain MIT).

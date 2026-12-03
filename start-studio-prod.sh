@@ -37,6 +37,10 @@ wait_for_http() {
     fi
     sleep 2
     elapsed=$(( elapsed + 2 ))
+    # 每 10 秒输出一次进度，避免长时间静默像卡死
+    if [ $(( elapsed % 10 )) -eq 0 ]; then
+      echo "  [等待] 已等待 ${elapsed}s，/api/health 最后状态码：${code:-无响应}（超时上限 ${timeout}s）"
+    fi
   done
   echo "  [错误] /api/health 在 ${timeout} 秒内未就绪（最后一次 HTTP 状态码：${code:-无响应}）" >&2
   return 1
@@ -65,14 +69,30 @@ if [ "$REBUILD" = "1" ]; then
     exit 1
   }
 else
-  echo "[1/3] 跳过构建（默认不重新构建产物；需要重建时请加 --builder 参数）"
-  if [ ! -d ".next" ]; then
-    echo "  [提示] 未发现 .next 生产产物，服务可能无法启动；建议执行：./start-studio-prod.sh --builder"
+  # 生产启动必须有完整产物（BUILD_ID）。缺产物（首次运行 / 上次以开发模式启动过）时自动补构建，
+  # 否则 server.js 会在 prepare 阶段直接崩溃，就绪探测只会干等。
+  if [ ! -f ".next/BUILD_ID" ]; then
+    echo "[1/3] 未发现生产构建产物（.next/BUILD_ID 缺失），自动执行构建（next build）..."
+    pnpm build || {
+      echo "[错误] 构建失败，请查看上方输出"
+      exit 1
+    }
+  else
+    echo "[1/3] 跳过构建（已有生产产物；需要强制重建时请加 --builder 参数）"
   fi
 fi
 
 export NODE_ENV=production
 export PORT="$PORT"
+
+# 生产模式必须存在完整构建产物（BUILD_ID）。缺产物时 server.js 会在 prepare 阶段直接崩溃，
+# 之前的就绪探测只会干等 180 秒——提前拦截并给出明确指引。
+if [ ! -f ".next/BUILD_ID" ]; then
+  echo "[错误] 未发现生产构建产物（.next/BUILD_ID 缺失）"
+  echo "  原因：.next 不存在，或上次服务以开发模式启动（开发产物不能用于生产启动）"
+  echo "  解决：执行 ./start-studio-prod.sh --builder 先构建，再启动"
+  exit 1
+fi
 
 echo "[2/3] 启动统一服务 ${PORT}（生产模式）..."
 if ! port_in_use "$PORT"; then

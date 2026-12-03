@@ -63,5 +63,6 @@ Notes:
 - Always match the total duration of the description to the requested video length (2–15 seconds), driven by content rhythm: a single short line of dialogue needs only 2–4 seconds — do not pad short shots to 10+ seconds.
 - Keep reference labels consistent (e.g. `<Picture 1>`, `<Video 1>`, `<Audio 1>`) across every section.
 - Prefer concrete visual and audio details over abstract words like "cinematic" or "beautiful".
+- **No evaluative adjectives and no “eye-catching” shortcuts.** H3 does not understand “eye-catching / stunning / cinematic / atmospheric / full of tension / meaningful”. Replace every such word with what the camera actually sees: a concrete action, a gaze shift, eyelid/brow/mouth tension, a swallow, breath, hand or shoulder movement, including start/end and direction. If a phrase cannot answer “what exactly happens on screen”, delete it or turn it into action.
 - Give every spoken line a concrete delivery description (emotion + pace + tone) with real intensity so the speech carries feeling, speed variation, and emotional thrust instead of a lazy flat monotone; pair loud/urgent delivery with big physical actions.
 - When using keyframes (I2VA / FL2VA / L2VA), clearly state how the first and/or last frame connects to the timeline.

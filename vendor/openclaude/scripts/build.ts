@@ -1031,7 +1031,13 @@ if (result?.success) {
   // known item to revisit, not a blessing that the stub is safe.
   // Entries are repo-relative paths from `src/` onward, without extension — the
   // same shape canonicalStub() produces, so the allowlist reads as the key.
-  const ACCEPTABLE_RUNTIME_STUBS = new Set<string>([])
+  const ACCEPTABLE_RUNTIME_STUBS = new Set<string>([
+    // `src/commands/plan/index.ts` is not mirrored in this tree (upstream trimmed
+    // the slash command source); commands.ts imports it, so the bundler stubs it.
+    // The desktop/Studio runtime of infinite-creation never invokes `/plan`, and
+    // commands.ts now registers it conditionally, so the stub is unreachable.
+    'src/commands/plan/index',
+  ])
 
   // Stub markers are not byte-stable across build hosts: the per-importer
   // scanner records each stub as the resolved absolute source path, which

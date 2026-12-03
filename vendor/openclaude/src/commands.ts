@@ -376,7 +376,8 @@ const COMMANDS = memoize((): Command[] => [
   thinkback,
   thinkbackPlay,
   permissions,
-  plan,
+  // `/plan` source is not mirrored in this tree; never register an undefined slot.
+  ...(plan ? [plan] : []),
   privacySettings,
   hooks,
   exportCommand,
@@ -686,7 +687,7 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   btw, // Quick note
   feedback, // Send feedback
   goal, // Manage session goal continuation
-  plan, // Plan mode toggle
+  ...(plan ? [plan] : []), // Plan mode toggle
   keybindings, // Keybinding management
   statusline, // Status line toggle
   stickers, // Stickers

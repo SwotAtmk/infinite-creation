@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./*"],
+      "@shared": ["./lib/shared/index.js"]
+    }
+  },
+  "exclude": ["node_modules", "vendor", "data", ".next"]
+}

@@ -3,7 +3,7 @@ set -u
 
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 
-export PORT=4600
+export PORT=4620
 LOG_DIR="$(pwd)/logs"
 LOG_FILE="$(pwd)/logs/server.log"
 ERR_LOG="$(pwd)/logs/server.err.log"
@@ -56,8 +56,23 @@ else
   fi
 
   mkdir -p "$LOG_DIR"
-  echo "[启动] 正在后台启动 ..."
-  nohup bash -c 'printf "y\n" | pnpm run dev:classic' > "$LOG_FILE" 2> "$ERR_LOG" &
+  # 默认走生产模式：next dev 会把 webpack 模块图、source map 与「每路由一份 lib/core」
+  # 常驻堆内存（实测空闲 800MB，长跑 19 小时后堆涨到 8G 触发 OOM 崩溃）。
+  # 生产模式同负载约 260MB，且不会随运行时间累积。
+  if [ "${IC_DEV:-0}" = "1" ]; then
+    echo "[启动] 开发模式（IC_DEV=1）后台启动 ..."
+    nohup bash -c 'printf "y\n" | pnpm run dev:classic' > "$LOG_FILE" 2> "$ERR_LOG" &
+  else
+    if [ ! -f ".next/BUILD_ID" ]; then
+      echo "[构建] 未检测到生产构建产物，正在执行 pnpm build ..."
+      pnpm build > "$LOG_FILE" 2> "$ERR_LOG" || {
+        echo "[错误] pnpm build 失败，请查看日志：${ERR_LOG}"
+        exit 1
+      }
+    fi
+    echo "[启动] 生产模式后台启动 ..."
+    nohup setsid env NODE_ENV=production PORT="$PORT" node --max-old-space-size=4096 server.js > "$LOG_FILE" 2> "$ERR_LOG" &
+  fi
   echo "[等待] 等待服务就绪 ..."
   wait_for_port "$PORT" 120 "服务" || {
     echo "[错误] 等待超时 120 秒，请查看日志：${LOG_FILE}"

@@ -15,6 +15,7 @@ import VoiceDesignPage from './pages/VoiceDesignPage';
 import DigitalHumanPage from './pages/DigitalHumanPage';
 import RankShadowPage from './pages/RankShadowPage';
 import NovelPage from './pages/NovelPage';
+import DirectorPage from './pages/DirectorPage';
 import { ToastProvider } from './toast';
 
 // 首页左侧菜单：不同类型对应不同工作台页面。
@@ -28,6 +29,7 @@ const MENU = [
   { id: 'video', label: '视频生成' },
   { id: 'music', label: '音乐生成' },
   { id: 'tts', label: '音色设计' },
+  { id: 'director', label: '3D导演台' },
 ];
 
 // 视图 ↔ URL 双向同步：/?mode=xxx（简单模式）或 /?mode=agent&view=project&id=xxx&tab=yyy
@@ -114,6 +116,7 @@ export default function App() {
             {mode === 'tts' && <VoiceDesignPage />}
             {mode === 'opuscar' && <RankShadowPage />}
             {mode === 'novel' && <NovelPage onOpenAgentProject={(id) => go({ mode: 'agent', view: { type: 'project', id, tab: 'chapters' } })} />}
+            {mode === 'director' && <DirectorPage />}
             {settingsOpen && <SettingsPage onBack={() => setSettingsOpen(false)} />}
             <BackToTop />
           </main>

@@ -7,7 +7,7 @@ import { useToast } from '../toast';
 import {
   ACTOR_GEOMETRIES, PROP_GEOMETRIES, PROP_GROUPS, PROP_PRESETS,
   MOVE_PRESETS, MOVE_GROUPS, CAMERA_PRESETS, ACTOR_POSES, POSE_PRESET_IDS,
-  POSE_PARAMETERS,
+  POSE_PARAMETERS, MAX_PROPS, MAX_CAMERAS,
 } from '../../lib/director/constants.js';
 import { CHARACTER_COLORS } from '../../lib/core/shot-grid.js';
 
@@ -52,6 +52,9 @@ export default function DirectorPage() {
   const [playing, setPlaying] = useState(false);
   const [assetModal, setAssetModal] = useState(null); // {type:'actor'|'prop', geometryKey}
   const [moveModal, setMoveModal] = useState(null); // {cameraId}
+  const [pathModal, setPathModal] = useState(null); // 新建路径弹窗
+  const [shotRefsOpen, setShotRefsOpen] = useState(false); // 分镜参考帧清单
+  const [shotRefs, setShotRefs] = useState([]);
   const [showPaths, setShowPaths] = useState(false);
   const [cameraPreview, setCameraPreview] = useState(false);
   const [exportingVideo, setExportingVideo] = useState(false);
@@ -179,6 +182,15 @@ export default function DirectorPage() {
     if (!scene || !d) return;
     scene.currentFrame = frame;
     timelineRef.current?.applyFrame(frame, actorMgrRef.current, propMgrRef.current, camMgrRef.current);
+    // 运动路径：帧落在 [start_frame, end_frame] 内时，按弧长采样覆盖目标对象位置
+    for (const p of d.motion_paths || []) {
+      if (frame < p.start_frame || frame > p.end_frame) continue;
+      const t = (frame - p.start_frame) / Math.max(1, p.end_frame - p.start_frame);
+      const pos = pathMgrRef.current?.sample(p.id, t);
+      if (!pos) continue;
+      if (actorMgrRef.current?.get(p.target_id)) actorMgrRef.current.setPosition(p.target_id, [pos.x, pos.y, pos.z]);
+      else if (propMgrRef.current?.get(p.target_id)) propMgrRef.current.setPosition(p.target_id, [pos.x, pos.y, pos.z]);
+    }
     const { resolveMoves } = classesRef.current || {};
     // 多机位：取不晚于当前帧的最后一个切镜，切到它指定的机位；无切镜用默认机位。
     let camId = d.default_camera_id;
@@ -288,6 +300,9 @@ export default function DirectorPage() {
   // 添加道具
   async function addProp(geometryKey) {
     const d = docRef.current;
+    if ((d.objects || []).filter(o => o.kind === 'prop').length >= MAX_PROPS) {
+      toast.error('道具已达上限 ' + MAX_PROPS + ' 个，请先删除部分道具'); return;
+    }
     const id = crypto.randomUUID();
     const def = { id, kind: 'prop', name: '道具' + (d.objects.filter(o => o.kind === 'prop').length + 1),
       geometry_key: geometryKey, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
@@ -303,6 +318,9 @@ export default function DirectorPage() {
   // 添加相机
   function addCamera() {
     const d = docRef.current;
+    if ((d.cameras || []).length >= MAX_CAMERAS) {
+      toast.error('机位已达上限 ' + MAX_CAMERAS + ' 个，请先删除部分机位'); return;
+    }
     const id = crypto.randomUUID();
     const def = { id, name: '相机' + (d.cameras.length + 1), orientation_mode: 'look_at',
       position: [3, 2, 5], rotation: [0, 0, 0, 1], focal_length_mm: 50, focus_distance_m: 5,
@@ -354,6 +372,41 @@ export default function DirectorPage() {
       pathMgrRef.current.show(id, next);
     }
     sceneRef.current?.render();
+  }
+
+  // 新建运动路径：绑定一个角色/道具，在 start_frame..end_frame 内沿路径移动
+  function addPath({ targetId, kind, start, end, startFrame, endFrame }) {
+    const d = docRef.current;
+    if (!targetId) { toast.error('请先选择要绑定路径的对象'); return; }
+    const sf = Math.max(0, Math.min(Number(startFrame) || 0, Number(endFrame) || 0));
+    const ef = Math.min(d.duration_frames || 96, Math.max(Number(endFrame) || sf + 1, sf + 1));
+    const def = { id: crypto.randomUUID(), kind, target_id: targetId,
+      start_frame: sf, end_frame: ef, start, end };
+    d.motion_paths = d.motion_paths || [];
+    d.motion_paths.push(def);
+    pathMgrRef.current?.add(def);
+    pathMgrRef.current?.show(def.id, showPaths);
+    setPathModal(null);
+    markDirty();
+    syncFrame(currentFrame);
+    toast.success('已创建路径，' + (showPaths ? '已显示' : '点「路径」可查看'));
+  }
+
+  function removePath(id) {
+    const d = docRef.current;
+    d.motion_paths = (d.motion_paths || []).filter(p => p.id !== id);
+    pathMgrRef.current?.remove(id);
+    markDirty();
+    sceneRef.current?.render();
+  }
+
+  // 打开分镜参考帧清单：每个切镜给一帧（导出/预演抽帧用）
+  function openShotRefs() {
+    (async () => {
+      const { documentToShotRefs } = await import('../../lib/director/shot-bridge.js');
+      setShotRefs(documentToShotRefs(docRef.current));
+      setShotRefsOpen(true);
+    })();
   }
 
   // 播放控制
@@ -560,6 +613,7 @@ export default function DirectorPage() {
     const d = docRef.current;
     if (!d) return;
     d.camera_cuts = d.camera_cuts || [];
+    if (currentFrame < 1) { toast.info('第 0 帧为起始机位，不能加切镜；请从第 1 帧起'); return; }
     if (d.camera_cuts.some(c => c.frame === currentFrame)) { toast.info('该帧已有切镜'); return; }
     const camId = camMgrRef.current?.activeCamera?.id || d.default_camera_id || null;
     d.camera_cuts.push({ id: crypto.randomUUID(), frame: currentFrame, camera_id: camId });
@@ -742,7 +796,20 @@ export default function DirectorPage() {
             <canvas ref={canvasRef} className="w-full h-full block" />
             <div className="absolute top-2 left-2 flex gap-2">
               <Button size="sm" variant="flat" color={showPaths ? 'primary' : 'default'} onClick={togglePaths}>路径</Button>
+              <Button size="sm" variant="flat" onClick={() => setPathModal({})}>+ 新建路径</Button>
+              <Button size="sm" variant="flat" onClick={openShotRefs}>分镜帧</Button>
             </div>
+            {showPaths && (doc?.motion_paths || []).length > 0 && (
+              <div className="absolute top-12 left-2 rounded-lg bg-[#171A21]/90 border border-[#2A2F3A] p-2 space-y-1 max-w-56">
+                <div className="text-[10px] text-[#9CA3AF]">运动路径（{doc.motion_paths.length}）</div>
+                {doc.motion_paths.map(p => (
+                  <div key={p.id} className="flex items-center gap-1 text-[11px]">
+                    <span className="flex-1 truncate">{p.kind} · {(doc.objects || []).find(o => o.id === p.target_id)?.name || '对象'} · {p.start_frame}-{p.end_frame}帧</span>
+                    <button type="button" className="text-[#EF4444] hover:underline" onClick={() => removePath(p.id)}>删</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 底部时间轴 */}
@@ -902,6 +969,41 @@ export default function DirectorPage() {
             )}
           </ModalBody>
           <ModalFooter><Button variant="flat" onClick={() => setAssetModal(null)}>取消</Button></ModalFooter>
+        </ModalContent>
+      </Modal>
+
+      {/* 新建运动路径弹窗 */}
+      <PathModal
+        isOpen={!!pathModal}
+        objects={doc?.objects || []}
+        duration={doc?.duration_frames || 96}
+        startFrame={currentFrame}
+        onClose={() => setPathModal(null)}
+        onCreate={(cfg) => addPath(cfg)}
+      />
+
+      {/* 分镜参考帧清单弹窗 */}
+      <Modal isOpen={shotRefsOpen} onClose={() => setShotRefsOpen(false)}>
+        <ModalContent>
+          <ModalHeader>分镜参考帧（{shotRefs.length}）</ModalHeader>
+          <ModalBody>
+            <div className="text-xs text-[#9CA3AF] mb-2">每个切镜对应一帧，供静帧导出 / 预演抽帧使用</div>
+            {shotRefs.length === 0 ? (
+              <div className="text-sm text-[#9CA3AF]">暂无切镜，单镜工程以默认机位第 0 帧为参考</div>
+            ) : (
+              <div className="space-y-1 max-h-72 overflow-y-auto">
+                {shotRefs.map(r => (
+                  <div key={r.seq} className="flex items-center gap-2 rounded-lg bg-[#1E222C] p-2 text-sm">
+                    <span className="w-6 text-[#22D3EE]">#{r.seq}</span>
+                    <span className="flex-1">第 {r.frame} 帧 · {r.camera_name}</span>
+                    <button type="button" className="text-xs text-[#22D3EE] hover:underline"
+                      onClick={() => { syncFrame(r.frame); setShotRefsOpen(false); }}>跳到该帧</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </ModalBody>
+          <ModalFooter><Button variant="flat" onClick={() => setShotRefsOpen(false)}>关闭</Button></ModalFooter>
         </ModalContent>
       </Modal>
       {loadingOverlay}
@@ -1148,5 +1250,70 @@ function SliderRow({ label, min, max, step = 1, value, onChange }) {
       </div>
       <Slider min={min} max={max} step={step} value={value} onChange={(v) => onChange(v)} />
     </div>
+  );
+}
+
+// 新建运动路径弹窗：绑定对象 + 路径类型 + 起止点 + 帧区间
+function PathModal({ isOpen, objects, duration, startFrame, onClose, onCreate }) {
+  const [targetId, setTargetId] = useState('');
+  const [kind, setKind] = useState('line');
+  const [start, setStart] = useState([0, 0, 0]);
+  const [end, setEnd] = useState([3, 0, 0]);
+  const [startFrameV, setStartFrameV] = useState(startFrame);
+  const [endFrameV, setEndFrameV] = useState(Math.min(startFrame + 48, duration));
+  useEffect(() => {
+    if (isOpen) { setStartFrameV(startFrame); setEndFrameV(Math.min(startFrame + 48, duration)); }
+  }, [isOpen, startFrame, duration]);
+  const vec = (label, v, setV) => (
+    <div>
+      <div className="text-xs text-[#9CA3AF] mb-1">{label}</div>
+      <div className="flex gap-1">
+        {[0, 1, 2].map(i => (
+          <Input key={i} type="number" step="0.5" size="sm" value={v[i]}
+            onChange={e => { const a = [...v]; a[i] = parseFloat(e.target.value) || 0; setV(a); }}
+            className="w-20 bg-[#1E222C] border-[#2A2F3A] text-sm text-center" />
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} size="lg">
+      <ModalContent>
+        <ModalHeader>新建运动路径</ModalHeader>
+        <ModalBody className="space-y-3">
+          <div>
+            <div className="text-xs text-[#9CA3AF] mb-1">绑定对象</div>
+            <Select selectedKey={targetId} onSelectionChange={k => setTargetId(String(k))} size="sm" className="w-full bg-[#1E222C]">
+              {objects.map(o => <SelectItem key={o.id}>{o.name || o.id}</SelectItem>)}
+            </Select>
+          </div>
+          <div>
+            <div className="text-xs text-[#9CA3AF] mb-1">路径类型</div>
+            <div className="flex flex-wrap gap-1">
+              {['line', 'circle', 'rectangle'].map(k => (
+                <Chip key={k} variant="flat" color={kind === k ? 'primary' : 'default'} onClick={() => setKind(k)}>{k}</Chip>
+              ))}
+            </div>
+          </div>
+          {vec('起点 [x, y, z]', start, setStart)}
+          {vec('终点 [x, y, z]', end, setEnd)}
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <div className="text-xs text-[#9CA3AF] mb-1">起始帧</div>
+              <Input type="number" size="sm" value={startFrameV} onChange={e => setStartFrameV(parseInt(e.target.value) || 0)} className="bg-[#1E222C] border-[#2A2F3A]" />
+            </div>
+            <div className="flex-1">
+              <div className="text-xs text-[#9CA3AF] mb-1">结束帧（≤{duration}）</div>
+              <Input type="number" size="sm" value={endFrameV} onChange={e => setEndFrameV(parseInt(e.target.value) || 0)} className="bg-[#1E222C] border-[#2A2F3A]" />
+            </div>
+          </div>
+          <div className="text-xs text-[#6B7280]">播放时对象会在该帧区间内沿路径匀速移动；circle/rectangle 以起终点确定圆心/对角。</div>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="flat" onClick={onClose}>取消</Button>
+          <Button color="primary" onClick={() => onCreate({ targetId, kind, start, end, startFrame: startFrameV, endFrame: endFrameV })}>创建路径</Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
   );
 }

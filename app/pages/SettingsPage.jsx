@@ -7,6 +7,7 @@ import { HW_PRESETS, HW_DEFAULT_FREE, hardwareMode, isPresetWorkflows, comfyBase
 import { selectKeys, pickKey } from './shared';
 import SkillsTab from './SkillsTab';
 import WorkflowsTab from './WorkflowsTab';
+import PipelineTab from './PipelineTab';
 
 // ============ 设置 ============
 export default function SettingsPage({ onBack }) {
@@ -448,6 +449,10 @@ export default function SettingsPage({ onBack }) {
                       </p>
                     </>
                   )}
+                </Tab>
+
+                <Tab key="pipeline" title="流水线编排">
+                  <PipelineTab cfg={cfg} setCfg={setCfg} setSavedCfg={setSavedCfg} />
                 </Tab>
 
                 <Tab key="skills" title="技能库管理">

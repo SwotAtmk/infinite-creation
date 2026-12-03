@@ -76,6 +76,15 @@ export default function App() {
   const mode = state.mode;
   const title = (MENU.find((m) => m.id === mode) || {}).label || 'Agent无限创作';
 
+  if (mode === 'director') {
+    return (
+      <ToastProvider>
+        {/* 导演台独占全屏：脱离常规页面布局（标题/菜单/滚动容器），视口铺满浏览器 */}
+        <DirectorPage />
+      </ToastProvider>
+    );
+  }
+
   return (
     <ToastProvider>
       <div className="max-w-[1200px] mx-auto px-5 py-5">
@@ -116,7 +125,6 @@ export default function App() {
             {mode === 'tts' && <VoiceDesignPage />}
             {mode === 'opuscar' && <RankShadowPage />}
             {mode === 'novel' && <NovelPage onOpenAgentProject={(id) => go({ mode: 'agent', view: { type: 'project', id, tab: 'chapters' } })} />}
-            {mode === 'director' && <DirectorPage />}
             {settingsOpen && <SettingsPage onBack={() => setSettingsOpen(false)} />}
             <BackToTop />
           </main>

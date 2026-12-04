@@ -131,16 +131,16 @@ flowchart LR
 pnpm install
 cp config.example.json config.json   # 填写 llm.apiKey 与 comfyui.baseUrl
 
-# 1. 一键启动：自动构建前端 + 后端，并以生产模式后台运行
+# 1. 一键启动：默认直接使用已有构建产物，以生产模式后台运行（需要重建时加 --builder 参数）
 ./start-studio-prod.sh              # Windows：双击 start-studio-prod.bat
 
-# 打开 http://127.0.0.1:4710 即可使用；关闭终端窗口服务不会停
+# 打开 http://127.0.0.1:4600 即可使用；关闭终端窗口服务不会停
 
 # 2. 停止服务
 ./stop-studio.sh                    # Windows：stop-studio.bat
 ```
 
-> 首次启动会自动完成生产构建（约数分钟），之后每次启动也会重新构建以保证代码最新；若只改了 `config.json` 等运行时配置则无需重启。更新代码后重新执行启动脚本即可。
+> 默认启动不重新构建（前提是已执行过一次 `pnpm build`）；更新代码后用 `./start-studio-prod.sh --builder` 重新构建并启动。只改 `config.json` 等运行时配置则无需重启。更新代码后重新执行启动脚本即可。
 
 ## 快速开始
 

@@ -262,9 +262,10 @@ function WorkflowEditorModal({ open, onClose, initial, onSaved, backend = 'nvidi
         .then((w) => {
           setName(w.name || '');
           setKind(w.kind || 'custom');
-          // hw=null 表示「通用执行端」；|| 会把它反显成 backend（英伟达），
-          // 用户不改直接保存就把通用工作流写坏成 nvidia。
-          setTargetHw(w.spec?.hw ?? backend);
+          // hw=null 表示「通用执行端」；|| 和 ?? 都会把它反显成 backend（英伟达），
+          // 用户不改直接保存就把通用工作流写坏成 nvidia。这里必须显式落到 'generic'，
+          // 与保存时 targetHw === 'generic' ? null 的口径对应。
+          setTargetHw(w.spec?.hw ?? 'generic');
           setStructure(w.structure || null);
           setNodes(nodeListOf(w.structure));
           setRoles(w.spec?.roles || {});

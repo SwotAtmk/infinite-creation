@@ -259,36 +259,22 @@ Register now and you can receive 500 RH coins, which can be used to generate ple
 
 ## Roadmap
 
+**Ongoing / Planned**
+
 - [Ongoing] Addressing BUGs in the project
 - [Planned] Adaptation for home-grade GPUs with low VRAM — the blogger's testing equipment is limited. More users are needed to help with testing and provide feedback to the repository's Issues. Please contribute your insights! 🙏
 - [Planned] Address and optimize issues such as tool invocation security and context compression in internal agents
-- [Planned] Plugin system development, supporting plugin upload, plugin invocation, plugin framework
-- [Planned] Automated Pipeline Supports Custom Prompt Assembly Plugins
-- [Planned] Incorporate more advanced Skills to enhance the visual aesthetic of Agent skills
-- [Planned] For the beautification work of the tool Web page, a highly aesthetic AI designer is needed
-- [Planned] Package and build Docker deployment, desktop app
-- [Planned] Integrate video super-resolution into the workflow to enhance the clarity of generated videos
+- [Planned] Plugin system development (upload / invocation / framework), automated pipeline with custom prompt orchestration
 - [Planned] Integrate Seedance, Kling, Wan, and the online MiniMax-H3 API for one-click video generation
-- [✅] Support the generation of multiple videos from a single storyboard configuration, based on a model that selects the best cards from the storyboard
-- [✅] Internet search skill support, e.g. asset generation can search for reference images (such as specific Huawei phone or Apple MacBook models) and use them as references to generate new assets
-- [✅] Agent automatically selects text-to-video, image-to-video, first/last-frame, or digital-human mode based on the actual use case (digital-human mode is currently reservation-only, not yet wired end-to-end)
-- [✅] Support uploading txt text files, automatically parsing and creating multiple chapters and sharing reference assets
-- [✅] New "Scene Blocking Consistency" Skill: builds a character/prop staging map per scene (spatial anchors + character positions + 180-degree axis) to eliminate left-right drift and axis-crossing issues across shots
-- [✅] External Agent runtime: support local CLI agents (Claude Code, Codex CLI, Gemini CLI, Qwen Code, Cursor Agent, Qoder CLI, Grok Build, Hermes, custom command) to take over the "novel→video" pipeline via a local MCP tool bridge, while keeping the built-in openclaude as the default runtime
-- [✅] Automatic video subtitles: a project-level toggle burns shot dialogue/narration into the final video on a shot-based timeline (speaker names stripped), with a subtitle-free copy and a downloadable SRT file
-- [✅] Support background music management: integrate MiniMax Music3 for local/cloud automatic background-music generation and synthesis into videos, with a "Background Music" library (manual generation / preview / select / apply to chapters)
-- [✅] Add Agent security approval policies to prevent Agent from performing unauthorized operations, deleting projects, or executing dangerous commands
-- [✅] Integrate the online RunningHub-ComfyUI workflow for generation, with free overnight MiniMax-H3 runs for members
-- [✅] Package the project as a Skill for one-click Agent invocation
-- [✅] Consolidated text-to-image and image-to-image workflows using the latest Qwen-Image 2.1
-- [✅] Integrated the Qwen-Image 2.1 text-to-image + image-to-image workflow
-- [✅] Support for submitting reference assets, and agent-based organization of reference assets
-- [✅] Optimized the local MiniMax H3 character voice (fixed electrical noise / unclear speech issues)
-- [✅] Upload novels/scripts to generate videos via a local, fully automated end-to-end Agent workflow
-- [✅] Optimized image asset generation quality
-- [✅] Optimized sound design for character reference audio
-- [✅] New "Rank Shadow" code-film mode: integrates lemo-opuscar's 66 style templates, with preset/custom styles, upload of any materials, sample preview and one-click trial, plus generation records (query / edit / regenerate / stop / delete / batch delete)
-- [✅] Support for character costume management — each character can be designed with multiple outfits
+- [Planned] Video super-resolution in the workflow; more advanced Skills; web UI beautification
+- [Planned] Package and build Docker deployment, desktop app
+
+**Completed (Summary)**
+
+- [✅] **End-to-end automation**: upload a novel/script and a local Agent generates the film fully automatically; txt upload auto-parses multiple chapters with shared reference assets; multiple videos per shot with draw-and-pick selection
+- [✅] **Models & workflows**: Qwen-Image 2.1 text-to-image + image-to-image; MiniMax H3 automatically invoking text-to-video / image-to-video / first-last-frame per scenario (digital-human mode reserved); RunningHub cloud ComfyUI generation
+- [✅] **Productivity features**: automatic subtitles (with SRT and subtitle-free copies); background music library (MiniMax Music3 local/cloud generation, preview, apply to chapters); character costume management (multiple outfits); reference asset submission and Agent organization; internet search for reference images; "Scene Blocking Consistency" Skill; "Rank Shadow" code-film mode (lemo-opuscar, 66 style templates)
+- [✅] **Agent capabilities**: external CLI Agent runtimes (Claude Code, Codex CLI, Gemini CLI, etc.) + local MCP tool bridge; project packaged as a Skill for one-click invocation; Agent security approval policies; optimized image asset quality, voice clarity and sound design
 
 ## Community
 

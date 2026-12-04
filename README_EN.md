@@ -80,31 +80,26 @@ If you or your team find it valuable, sponsoring is the most direct way to keep 
 
 ## What is Agent Infinite Creation
 
-A source-available, local workbench for novel adaptations, comic-drama ads, and story-driven explainer videos. It organizes content analysis, asset management, storyboarding, media generation, cost tracking, and export into one reviewable, resumable production pipeline — no actors, voice actors, directors, or editors required.
+**A one-stop "novel → film" end-to-end tool**: feed in a story, get a finished film. It covers the full pipeline — **script → prompts → image generation → video generation → voice → music → subtitles → final merge** — fully unattended by the Agent, with no actors, voice actors, directors, or editors required. Source-available and deployable locally — running locally means zero API costs and data that never leaves your machine.
 
-- **Two creation workspaces**: **Agent Infinite Creation** (novel / script → long video) and **Rank Shadow** (powered by the lemo-opuscar code-film skill: 66 style templates + any materials + a prompt, with the Agent rendering a styled film locally — no ComfyUI required).
-- **One production chain**: once a novel or script enters a project, the Agent produces the character bible, style guide, character / scene / prop / voice assets, storyboard script, per-shot videos, background music, subtitles, and the final ffmpeg merge.
-- **Consistent and controllable**: canonical reference images and scene blocking tables are reused across shots; key stages can be reviewed, single shots can be regenerated, and the change log supports rollback.
-- **Runs locally or in the cloud**: local ComfyUI (12GB+ VRAM) or RunningHub cloud compute; you can also hand the pipeline to a local CLI Agent through the MCP tool bridge.
-- **Deliverables stay editable**: automatic subtitles can be toggled (a subtitle-free copy and SRT are kept), the background-music library supports generate / preview / apply to multiple chapters, and exports can be deleted individually or in batch.
+- **Full-pipeline coverage**: once a novel or script enters a project, the Agent automatically produces the character bible, style guide, character / scene / prop / voice assets, storyboard script, per-shot videos, background music, subtitles, and the final ffmpeg merge — each stage auto-orchestrated, with optional human review.
+- **Two creation workspaces**: **Agent Infinite Creation** (novel / script → long videos of any length, local ComfyUI backend) and **Rank Shadow** (code film, 66 style templates + any materials, no ComfyUI required).
+- **Local-model driven**: images via Qwen-Image 2.1, video and voice via MiniMax H3 (local ComfyUI, 12GB+ VRAM to start); low-spec machines can switch to RunningHub cloud compute.
+- **Consistent and controllable**: canonical reference images + scene blocking tables reused across shots; key stages reviewable, single shots regenerable, change log with rollback.
+- **Pluggable runtimes**: besides the built-in openclaude, hand the pipeline to local CLI agents (Claude Code, Codex CLI, Gemini CLI, etc.) through the MCP tool bridge.
 
 ## Core Capabilities
 
-- **Unlimited video length**: Generate videos of any duration without manually adjusting storyboard scripts or video parameters — upload a novel/script and a long video is generated automatically.
-- **Automatic shot breakdown**: Automatically splits shots based on character actions, scene changes, and prop movement — no manual intervention.
-- **Project isolation**: Each project's asset files + Agent context (character bible / style guide / continuity records) are fully isolated, and resources are organized by category (characters / scenes / props / voices / music / sound effects / other).
-- **Character consistency**: One canonical reference image per character reused across shots + unified appearance description + H3 reference-tag rules.
-- **Skill system**: Ships with the MiniMax-H3 video Skill + this project's `novel-to-video` main skill; supports extending by dropping a `SKILL.md` into the `skills/` directory.
-- **Self-iteration (skill factory)**: Upload a new ComfyUI workflow JSON, automatically parse nodes → generate a workflow spec + draft the corresponding skill — the Agent can call it immediately.
-- **Checkpoint/resume**: Task persistence + idempotent skipping; after a process crash/restart it continues without regenerating completed items.
-- **Review/regenerate**: Shot-level preview and regeneration (change seed / rewrite prompt based on feedback).
-- **Background music**: The video stage automatically generates instrumental background music and synthesizes it into the final film; a dedicated "Background Music" library supports manual generation (with caption / lyrics / duration), preview, selection, and applying a track to multiple completed chapters at once.
-- **Automatic subtitles**: A project-level "auto subtitles" toggle burns shot dialogue/narration into the final video on a shot-based timeline (speaker names stripped), while also keeping a subtitle-free copy and an SRT file. The "Exports" page lets you download the subtitled video, the subtitle-free video, or the SRT, and supports single or batch deletion.
-- **Staged execution**: Generation is split into four independent stages — text creation / asset image generation / voice design / storyboard video — any subset can be toggled to run or resume. Batches are split automatically by VRAM constraints, and unneeded stages don't spin up their processes.
-- **VRAM maintenance**: The settings page lets you configure "release ComfyUI VRAM every N generations" (default 3, 0 = off), covering text-to-image / image-to-image / costume change / voice / video rendering — AMD Dynamic VRAM's memory accumulation isn't only triggered by video. When Dynamic VRAM is disabled, the UI shows a prompt recommending it be turned on.
-- **Online preview**: Final films / shot videos are streamed via backend Range requests — drag the progress bar freely and jump instantly.
-- **External Agent runtime**: Besides the built-in openclaude, switch on the settings page to a locally installed CLI agent (Claude Code / Codex CLI / Gemini CLI / Qwen Code / Cursor Agent / Qoder CLI / Grok Build / Hermes / custom command), exposing domain tools to it via a local MCP stdio service so it fully takes over the pipeline; model accounts and sign-in state stay with each CLI.
-- **Rank Shadow (code film)**: Integrates the lemo-opuscar skill with 66 style templates (category filtering + custom style). Upload any images / audio / video / documents plus a prompt, and the Agent writes the render code locally and muxes the result with ffmpeg. Built-in samples support preview and one-click trial; generation records support query, edit, regenerate, stop and batch delete, and never occupy the ComfyUI render queue.
+- Local MiniMax-H3 model (text-to-video / image-to-video / first-last-frame / voice synthesis)
+- Fully automated Agent pipeline (built-in openclaude kernel, unattended film generation)
+- Unlimited video length · automatic shot breakdown · shot-level review/regenerate
+- Project isolation · character consistency (canonical reference images + H3 tags)
+- Skill system · skill factory (auto-convert ComfyUI workflow JSON into skills)
+- Checkpoint/resume · four independent stages · automatic VRAM maintenance
+- Background music library · automatic subtitles (SRT + subtitle-free copies)
+- Online preview (Range streaming)
+- External Agent runtimes (Claude Code / Codex CLI etc. + MCP tool bridge)
+- Rank Shadow code film (lemo-opuscar, 66 style templates)
 
 ## From Input to Film
 

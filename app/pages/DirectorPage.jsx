@@ -7,7 +7,7 @@ import { useToast } from '../toast';
 import {
   ACTOR_GEOMETRIES, PROP_GEOMETRIES, PROP_GROUPS, PROP_PRESETS,
   PROP_LABELS, PROP_GROUP_LABELS,
-  MOVE_PRESETS, MOVE_GROUPS, CAMERA_PRESETS, ACTOR_POSES, POSE_PRESET_IDS,
+  MOVE_PRESETS, MOVE_GROUPS, MOVE_LABELS, MOVE_GROUP_LABELS, CAMERA_PRESETS, ACTOR_POSES, POSE_PRESET_IDS,
   POSE_PARAMETERS, MAX_PROPS, MAX_CAMERAS,
 } from '../../lib/director/constants.js';
 import { CHARACTER_COLORS } from '../../lib/core/shot-grid.js';
@@ -47,7 +47,8 @@ export default function DirectorPage() {
   const [doc, setDoc] = useState(null);
   const [projectId, setProjectId] = useState('');
   const [selectedId, setSelectedId] = useState(null);
-  const [selectedType, setSelectedType] = useState(null); // actor|prop|camera
+  const [selectedType, setSelectedType] = useState(null); // actor|prop|camera|move
+  const [selectedMoveId, setSelectedMoveId] = useState(null); // 当前选中的运镜（属性面板用）
   const [leftTab, setLeftTab] = useState('actors');
   const [currentFrame, setCurrentFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -349,8 +350,24 @@ export default function DirectorPage() {
     const move = { id: crypto.randomUUID(), kind, camera_id: cameraId,
       start_frame: start, end_frame: Math.min(start + 24, d.duration_frames), target_id: targetId || null };
     d.camera_moves.push(move);
+    setSelectedMoveId(move.id); setSelectedType('move');
     markDirty();
-    toast.success('已添加运镜: ' + kind);
+    syncFrame(currentFrame);
+    toast.success('已添加运镜: ' + (MOVE_LABELS[kind] || kind));
+  }
+
+  // 更新运镜属性（起止帧 / 目标对象 / 参数方向）
+  function updateMove(id, patch) {
+    const d = docRef.current;
+    const mv = (d.camera_moves || []).find(m => m.id === id);
+    if (!mv) return;
+    const next = { ...mv, ...patch };
+    // 起止帧边界：0 ≤ start < end ≤ duration
+    next.start_frame = Math.max(0, Math.min(Number(next.start_frame) || 0, d.duration_frames - 1));
+    next.end_frame = Math.max(next.start_frame + 1, Math.min(Number(next.end_frame) || next.start_frame + 1, d.duration_frames));
+    Object.assign(mv, next);
+    markDirty();
+    syncFrame(currentFrame);
   }
 
   // 删除运镜
@@ -358,6 +375,7 @@ export default function DirectorPage() {
     const d = docRef.current;
     if (!d) return;
     d.camera_moves = (d.camera_moves || []).filter(m => m.id !== id);
+    if (selectedMoveId === id) { setSelectedMoveId(null); setSelectedType(null); }
     markDirty();
     syncFrame(currentFrame);
     toast.success('已删除运镜');
@@ -662,6 +680,7 @@ export default function DirectorPage() {
   const selectedActor = selectedType === 'actor' ? actorMgrRef.current?.get(selectedId) : null;
   const selectedProp = selectedType === 'prop' ? propMgrRef.current?.get(selectedId) : null;
   const selectedCam = selectedType === 'camera' ? camMgrRef.current?.get(selectedId) : null;
+  const selectedMove = selectedType === 'move' ? (doc?.camera_moves || []).find(m => m.id === selectedMoveId) : null;
 
   return (
     <div className="flex flex-col h-screen bg-[#0F1115] text-[#E5E7EB]">
@@ -773,17 +792,23 @@ export default function DirectorPage() {
                 <div className="text-xs text-[#9CA3AF]">选择相机后添加运镜</div>
                 {visibleCameras.length === 0 && <div className="text-xs text-[#9CA3AF]">没有匹配的对象</div>}
                 {visibleCameras.map(cam => (
-                  <div key={cam.id} className="text-sm p-2 rounded-lg bg-[#1E222C]">{cam.name || cam.id.slice(0, 8)}</div>
+                  <div key={cam.id} onClick={() => selectObject(cam.id, 'camera')}
+                    className={`text-sm p-2 rounded-lg cursor-pointer ${selectedId === cam.id && selectedType === 'camera' ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'bg-[#1E222C] hover:bg-[#2A2F3A]'}`}>
+                    {cam.name || cam.id.slice(0, 8)}
+                  </div>
                 ))}
                 {selectedId && selectedType === 'camera' && (
                   <div className="space-y-1">
                     <div className="text-xs text-[#9CA3AF] mt-2">添加运镜到当前相机（起点＝当前帧）</div>
                     {MOVE_GROUPS.map(group => (
                       <div key={group}>
-                        <div className="text-xs text-[#9CA3AF]">{group}</div>
+                        <div className="text-xs text-[#9CA3AF]">{MOVE_GROUP_LABELS[group] || group}</div>
                         <div className="flex flex-wrap gap-1">
                           {MOVE_PRESETS.filter(m => m.group === group).map(m => (
-                            <Chip key={m.id} variant="flat" size="sm" onClick={() => addMove(selectedId, m.id)}>{m.id}</Chip>
+                            <Chip key={m.id} variant="flat" size="sm"
+                              onClick={() => addMove(selectedId, m.id, m.subject ? (doc?.objects || []).find(o => o.kind === 'actor')?.id : undefined)}>
+                              {MOVE_LABELS[m.id] || m.id}
+                            </Chip>
                           ))}
                         </div>
                       </div>
@@ -795,7 +820,7 @@ export default function DirectorPage() {
                       )}
                       {(doc?.camera_moves || []).filter(mv => mv.camera_id === selectedId).map(mv => (
                         <div key={mv.id} className="flex items-center gap-1 text-xs px-1 py-0.5">
-                          <span className="flex-1 truncate">{mv.kind} · {mv.start_frame}–{mv.end_frame} 帧</span>
+                          <span className="flex-1 truncate">{MOVE_LABELS[mv.kind] || mv.kind} · {mv.start_frame}–{mv.end_frame} 帧</span>
                           <button type="button" className="text-[#EF4444] hover:underline" onClick={() => removeMove(mv.id)}>删除</button>
                         </div>
                       ))}
@@ -840,8 +865,8 @@ export default function DirectorPage() {
             )}
           </div>
 
-          {/* 底部时间轴 */}
-          <div className="h-32 bg-[#171A21] border-t border-[#2A2F3A] p-2 shrink-0">
+          {/* 底部时间轴：切镜轨 + 每个机位一行运镜轨（对齐 reveric 标杆） */}
+          <div className="h-40 bg-[#171A21] border-t border-[#2A2F3A] p-2 shrink-0 overflow-y-auto">
             <div className="flex items-center gap-2 mb-2">
               <Button size="sm" variant="flat" onClick={togglePlay}>{playing ? '暂停' : '播放'}</Button>
               <span className="text-sm text-[#9CA3AF]">帧 {currentFrame} / {doc?.duration_frames || 96}</span>
@@ -849,18 +874,38 @@ export default function DirectorPage() {
                 onChange={e => onFrameChange(parseInt(e.target.value))}
                 className="flex-1 accent-[#22D3EE]" />
             </div>
-            <div className="relative h-20 bg-[#0F1115] rounded-lg overflow-hidden">
-              {/* 帧刻度 */}
+            <div className="relative bg-[#0F1115] rounded-lg overflow-hidden" style={{ minHeight: 96 }}>
+              {/* 帧刻度（背景） */}
               {Array.from({ length: (doc?.duration_frames || 96) + 1 }, (_, i) => i % 12 === 0 ? (
-                <div key={i} className="absolute top-0 bottom-0 border-l border-[#2A2F3A] text-[10px] text-[#9CA3AF] pl-1">{i}</div>
+                <div key={i} className="absolute top-0 bottom-0 border-l border-[#2A2F3A] text-[10px] text-[#9CA3AF] pl-1 z-0">{i}</div>
               ) : null)}
-              {/* 切镜标记 */}
-              {(doc?.camera_cuts || []).map((cut, i) => (
-                <div key={i} className="absolute top-0 bottom-0 w-0.5 bg-[#EF4444]" style={{ left: `${(cut.frame / (doc?.duration_frames || 96)) * 100}%` }} />
+              {/* 切镜轨 */}
+              <div className="relative h-5 border-b border-[#2A2F3A] z-10">
+                <span className="absolute left-1 top-0 text-[10px] text-[#EF4444] z-20">切镜</span>
+                {(doc?.camera_cuts || []).map((cut, i) => (
+                  <div key={i} className="absolute top-0 bottom-0 w-0.5 bg-[#EF4444]" style={{ left: `${(cut.frame / (doc?.duration_frames || 96)) * 100}%` }} />
+                ))}
+              </div>
+              {/* 运镜轨：每个机位一行 */}
+              {(doc?.cameras || []).map(cam => (
+                <div key={cam.id} className="relative h-5 border-b border-[#1E222C] z-10">
+                  <span className="absolute left-1 top-0 text-[10px] text-[#9CA3AF] z-20">{cam.name || cam.id.slice(0, 6)}</span>
+                  {(doc?.camera_moves || []).filter(mv => mv.camera_id === cam.id).map(mv => (
+                    <button key={mv.id} type="button"
+                      title={`${MOVE_LABELS[mv.kind] || mv.kind} · ${mv.start_frame}-${mv.end_frame}帧（点击编辑）`}
+                      onClick={() => { setSelectedMoveId(mv.id); setSelectedType('move'); syncFrame(mv.start_frame); }}
+                      className={'absolute top-0.5 bottom-0.5 rounded text-[10px] truncate px-1 ' +
+                        (selectedMoveId === mv.id ? 'bg-[#22D3EE] text-[#0F1115]' : 'bg-[#22D3EE]/40 text-[#22D3EE] hover:bg-[#22D3EE]/60')}
+                      style={{ left: `${(mv.start_frame / (doc?.duration_frames || 96)) * 100}%`,
+                        width: `${Math.max(1.5, ((mv.end_frame - mv.start_frame) / (doc?.duration_frames || 96)) * 100)}%` }}>
+                      {MOVE_LABELS[mv.kind] || mv.kind}
+                    </button>
+                  ))}
+                </div>
               ))}
-              {/* 当前帧指示器 */}
-              <div className="absolute top-0 bottom-0 w-2 bg-[#22D3EE] rounded-full"
-                style={{ left: `calc(${(currentFrame / (doc?.duration_frames || 96)) * 100}% - 4px)` }} />
+              {/* 当前帧指示器（贯穿所有轨道） */}
+              <div className="absolute top-0 bottom-0 w-0.5 bg-[#F59E0B] z-30 pointer-events-none"
+                style={{ left: `${(currentFrame / (doc?.duration_frames || 96)) * 100}%` }} />
             </div>
           </div>
         </div>
@@ -930,6 +975,16 @@ export default function DirectorPage() {
                 onRecord={() => recordKey(selectedId, 'focal_length_mm', selectedCam.focal_length_mm || 50)}
                 onJump={f => syncFrame(f)} onRemoveTrack={removeTrack} onRemoveKey={removeKey} onSetEasing={setTrackEasing} />
             </>
+          )}
+          {selectedType === 'move' && selectedMove && (
+            <MovePanel
+              move={selectedMove}
+              camera={(doc?.cameras || []).find(c => c.id === selectedMove.camera_id)}
+              objects={doc?.objects || []}
+              duration={doc?.duration_frames || 96}
+              onChange={(patch) => updateMove(selectedMove.id, patch)}
+              onDelete={() => removeMove(selectedMove.id)}
+            />
           )}
           {!selectedId && doc && (
             <ScenePanel doc={doc} onLighting={updateLighting} onAspect={setAspect} onSwapOrientation={swapOrientation} />
@@ -1319,6 +1374,67 @@ function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset 
       </div>
     </div>
   );
+}
+
+// 运镜属性面板（对齐 reveric 标杆右栏）：区间 / 目标 / 参数方向 + 关联机位参数摘要
+function MovePanel({ move, camera, objects, duration, onChange, onDelete }) {
+  const preset = MOVE_PRESETS.find(m => m.id === move.kind);
+  const needsTarget = preset?.subject;
+  const dir = Array.isArray(move.direction) ? move.direction : [1, 0, 0];
+  return (
+    <div className="space-y-3">
+      <div className="text-sm font-semibold">{MOVE_LABELS[move.kind] || move.kind}</div>
+      <div className="text-xs text-[#9CA3AF]">
+        关联机位：{camera?.name || '未找到机位'} · {move.start_frame}–{move.end_frame} 帧
+      </div>
+      <div className="flex gap-2">
+        <div className="flex-1">
+          <div className="text-xs text-[#9CA3AF] mb-1">起始帧</div>
+          <Input type="number" size="sm" defaultValue={move.start_frame}
+            onChange={e => onChange({ start_frame: parseInt(e.target.value) || 0 })} className="bg-[#1E222C] border-[#2A2F3A] text-xs" />
+        </div>
+        <div className="flex-1">
+          <div className="text-xs text-[#9CA3AF] mb-1">结束帧（≤{duration}）</div>
+          <Input type="number" size="sm" defaultValue={move.end_frame}
+            onChange={e => onChange({ end_frame: parseInt(e.target.value) || move.start_frame + 1 })} className="bg-[#1E222C] border-[#2A2F3A] text-xs" />
+        </div>
+      </div>
+      {needsTarget && (
+        <div>
+          <div className="text-xs text-[#9CA3AF] mb-1">跟随目标对象</div>
+          <Select selectedKey={move.target_id || ''} onSelectionChange={k => onChange({ target_id: String(k) })} size="sm" className="w-full">
+            {objects.map(o => <SelectItem key={o.id} id={o.id}>{o.name || o.id}</SelectItem>)}
+          </Select>
+        </div>
+      )}
+      <div>
+        <div className="text-xs text-[#9CA3AF] mb-1">参数方向 [x, y, z]</div>
+        <div className="flex gap-1">
+          {[0, 1, 2].map(i => (
+            <Input key={i} type="number" step="0.1" size="sm" defaultValue={dir[i]}
+              onChange={e => { const a = [...dir]; a[i] = parseFloat(e.target.value) || 0; onChange({ direction: a }); }}
+              className="w-20 bg-[#1E222C] border-[#2A2F3A] text-sm text-center" />
+          ))}
+        </div>
+        <div className="text-[10px] text-[#6B7280] mt-1">运镜运动的空间方向；留默认即沿镜头轴向</div>
+      </div>
+      <div className="rounded-lg border border-[#2A2F3A] p-2 space-y-1">
+        <div className="text-xs text-[#22D3EE] mb-1">关联机位参数</div>
+        <ParamRow label="位置" value={(camera?.position || []).map(v => Number(v).toFixed(2)).join(', ') || '—'} />
+        <ParamRow label="焦距" value={(camera?.focal_length_mm || '—') + ' mm'} />
+        <ParamRow label="对焦距离" value={(camera?.focus_distance_m || '—') + ' m'} />
+        <ParamRow label="光圈" value={'f/' + (camera?.aperture_fstop ?? '—')} />
+        <ParamRow label="旁轴" value={`${camera?.shift_x || 0}, ${camera?.shift_y || 0}`} />
+        <ParamRow label="传感器高度" value={(camera?.sensor_height_mm || '—') + ' mm'} />
+        <ParamRow label="近/远裁剪" value={`${camera?.near ?? 0.1} / ${camera?.far ?? 100}`} />
+        <ParamRow label="运动" value={MOVE_LABELS[move.kind] || move.kind} />
+      </div>
+      <Button size="sm" variant="flat" color="danger" className="w-full" onClick={onDelete}>删除运镜</Button>
+    </div>
+  );
+}
+function ParamRow({ label, value }) {
+  return <div className="flex justify-between text-[11px]"><span className="text-[#9CA3AF]">{label}</span><span className="text-[#E5E7EB]">{value}</span></div>;
 }
 
 // 通用组件

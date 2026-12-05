@@ -179,16 +179,14 @@ export default function DirectorPage() {
     syncFrame(currentFrame);
   }
 
-  // 新建工程（未保存时先确认）
+  // 新建工程
   async function newProject() {
-    if (dirtyRef.current && !window.confirm('继续前保存修改？')) return;
     const p = await api.post('/api/director/projects', { name: '新导演台工程', type: 'director' });
     await loadProject(p.id);
   }
 
-  // 加载工程（未保存时先确认）
+  // 加载工程
   async function loadProject(id) {
-    if (dirtyRef.current && !window.confirm('继续前保存修改？')) return;
     try {
       const p = await api.get('/api/director/projects/' + id);
       let d = p.document;
@@ -911,7 +909,6 @@ export default function DirectorPage() {
 
   // 恢复布景历史快照
   function restoreHistory(entry) {
-    if (!window.confirm('恢复到第 ' + entry.revision + ' 版？当前未保存修改将丢失')) return;
     pushUndo();
     applyDocument(entry.document).then(() => {
       markDirty();
@@ -1015,7 +1012,7 @@ export default function DirectorPage() {
                       <button type="button" className="flex-1 text-left py-1.5 truncate"
                         onClick={() => { setSelectedId(o.id); setSelectedType('actor'); }}>{o.name}</button>
                       <button type="button" className="text-[#EF4444] hover:text-[#FF6B6B] px-1 text-xs" title={'删除 ' + o.name}
-                        onClick={() => { if (window.confirm('删除角色「' + o.name + '」？')) deleteActor(o.id); }}>✕</button>
+                        onClick={() => deleteActor(o.id)}>✕</button>
                     </div>
                   ))}
                 </div>
@@ -1033,7 +1030,7 @@ export default function DirectorPage() {
                       <button type="button" className="flex-1 text-left py-1.5 truncate"
                         onClick={() => { setSelectedId(o.id); setSelectedType('prop'); selectObject(o.id, 'prop'); }}>{o.name}</button>
                       <button type="button" className="text-[#EF4444] hover:text-[#FF6B6B] px-1 text-xs" title={'删除 ' + o.name}
-                        onClick={() => { if (window.confirm('删除道具「' + o.name + '」？')) deleteProp(o.id); }}>✕</button>
+                        onClick={() => deleteProp(o.id)}>✕</button>
                     </div>
                   ))}
                 </div>
@@ -1058,10 +1055,7 @@ export default function DirectorPage() {
                     <button type="button" className="flex-1 text-left p-2 truncate"
                       onClick={() => selectObject(cam.id, 'camera')}>{cam.name || cam.id.slice(0, 8)}</button>
                     <button type="button" className="text-[#EF4444] hover:text-[#FF6B6B] px-2 text-xs" title={'删除 ' + (cam.name || cam.id)}
-                      onClick={() => {
-                        const hasMoves = (doc?.camera_moves || []).some(m => m.camera_id === cam.id);
-                        if (window.confirm('删除机位「' + (cam.name || cam.id) + '」？' + (hasMoves ? '该机位上的运镜也会一起删除。' : ''))) deleteCamera(cam.id);
-                      }}>✕</button>
+                      onClick={() => deleteCamera(cam.id)}>✕</button>
                   </div>
                 ))}
                 <div className="pt-2 border-t border-default-200 space-y-1">

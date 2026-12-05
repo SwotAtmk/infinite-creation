@@ -40,11 +40,19 @@ export async function GET(req) {
     if (!shots.length) return NextResponse.json({ error: picked.size ? '所选分镜不存在或没有可导入的分镜' : (chapter ? '该章节没有分镜' : '该项目还没有分镜，请先到「分镜审查」生成分镜') }, { status: 400 });
 
     const assets = Assets.list(projectId);
-    // 角色映射：优先用分镜里 character_ids 实际引用的资产，按引用顺序摆位/取色
-    const allActors = assets.filter(a => a.category === 'character');
-    const actors = allActors.map(a => ({ id: a.id, name: a.name, gender: guessGender(a), description: a.description }));
-    const propAssets = assets.filter(a => ['prop', 'scene', 'other'].includes(a.category));
-    const props = propAssets.slice(0, MAX_PROPS).map(a => ({ id: a.id, name: a.name, category: a.category }));
+    // 只导入分镜实际引用的角色/场景/道具，避免把整个项目的资产全搬进导演台
+    // （分镜里没出现的角色/场景不该出现在场景里；场景用内置 prop 模型简单模拟即可）
+    const referencedCharIds = new Set(shots.flatMap(s => Array.isArray(s.character_ids) ? s.character_ids : []));
+    const referencedSceneIds = new Set(shots.flatMap(s => Array.isArray(s.scene_ids) ? s.scene_ids : []));
+    const referencedPropIds = new Set(shots.flatMap(s => Array.isArray(s.prop_ids) ? s.prop_ids : []));
+    const actors = assets
+      .filter(a => a.category === 'character' && referencedCharIds.has(a.id))
+      .map(a => ({ id: a.id, name: a.name, gender: guessGender(a), description: a.description }));
+    const props = assets
+      .filter(a => ['scene', 'prop'].includes(a.category)
+        && (referencedSceneIds.has(a.id) || referencedPropIds.has(a.id)))
+      .slice(0, MAX_PROPS)
+      .map(a => ({ id: a.id, name: a.name, category: a.category }));
 
     const doc = shotsToDocument({ shots, actors, props, title: chapter ? chapter + '·导演台' : (project.name || '分镜') + '·导演台', fps });
     try {

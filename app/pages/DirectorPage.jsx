@@ -79,6 +79,7 @@ export default function DirectorPage() {
   const [aiBusy, setAiBusy] = useState(false);
   const [showPaths, setShowPaths] = useState(false);
   const [cameraPreview, setCameraPreview] = useState(false);
+  const [previewCamId, setPreviewCamId] = useState(null); // 机位预览中正在预览的相机 id（多相机可切换）
   const [exportingVideo, setExportingVideo] = useState(false);
   const [exportProgress, setExportProgress] = useState('');
   const [exportRes, setExportRes] = useState('360p'); // 导出分辨率：360p / 480p
@@ -477,6 +478,8 @@ export default function DirectorPage() {
     next.start_frame = Math.max(0, Math.min(Number(next.start_frame) || 0, d.duration_frames - 1));
     next.end_frame = Math.max(next.start_frame + 1, Math.min(Number(next.end_frame) || next.start_frame + 1, d.duration_frames));
     Object.assign(mv, next);
+    // 触发重渲染：MovePanel 的帧 Input 与底部时间轴运镜条才能同步反映新帧区间
+    setDoc({ ...docRef.current });
     markDirty();
     syncFrame(currentFrame);
   }
@@ -514,7 +517,8 @@ export default function DirectorPage() {
     d.camera_cuts = (d.camera_cuts || []).filter(c => c.camera_id !== id);
     if (d.default_camera_id === id) d.default_camera_id = d.cameras[0]?.id || null;
     camMgrRef.current?.remove(id);
-    if (cameraPreview) { sceneRef.current.renderCamera = null; setCameraPreview(false); sceneRef.current.controls.enabled = true; }
+    if (cameraPreview) { sceneRef.current.renderCamera = null; setCameraPreview(false); sceneRef.current.controls.enabled = true; setPreviewCamId(null); }
+    if (camMgrRef.current?.gizmoGroup) camMgrRef.current.gizmoGroup.visible = !cameraPreview;
     setSelectedId(null); setSelectedType(null);
     markDirty();
     setDoc({ ...docRef.current });
@@ -681,16 +685,24 @@ export default function DirectorPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  // 机位预览：用选中机位（而非导演视角）渲染视口
+  // 机位预览：用选中机位（而非导演视角）渲染视口；多相机可切换预览
   function toggleCameraPreview() {
     const scene = sceneRef.current;
     if (!scene) return;
     const next = !cameraPreview;
-    if (next && !camMgrRef.current?.activeCamera) {
-      const first = camMgrRef.current?.all()?.[0];
-      if (first) camMgrRef.current.setActive(first.id);
+    if (next) {
+      // 进入预览：优先用 previewCamId，其次激活机位，再次第一个机位
+      let camDef = previewCamId ? camMgrRef.current?.get(previewCamId) : null;
+      if (!camDef) camDef = camMgrRef.current?.activeCamera;
+      if (!camDef) camDef = camMgrRef.current?.all()?.[0];
+      if (camDef) setPreviewCamId(camDef.id);
+      // 预览模式下隐藏相机 gizmo（相机不该看到自己的视场锥挡住画面）
+      if (camMgrRef.current?.gizmoGroup) camMgrRef.current.gizmoGroup.visible = false;
+    } else {
+      setPreviewCamId(null);
+      if (camMgrRef.current?.gizmoGroup) camMgrRef.current.gizmoGroup.visible = true;
     }
-    const cam = next ? camMgrRef.current?.activeCamera?._three || null : null;
+    const cam = next ? camMgrRef.current?.get(previewCamId || camMgrRef.current?.activeCamera?.id)?._three || null : null;
     // 预览模式：渲染机位真实视角，禁用轨道控制（拖动导演相机对预览无意义）
     scene.renderCamera = cam;
     scene.controls.enabled = !next;
@@ -701,6 +713,20 @@ export default function DirectorPage() {
     setCameraPreview(next);
     scene.render();
     toast.success(next ? '已进入机位预览（显示相机所见）' : '已回到导演视角');
+  }
+
+  // 预览中切换相机
+  function switchPreviewCam(id) {
+    setPreviewCamId(id);
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const cam = camMgrRef.current?.get(id)?._three || null;
+    scene.renderCamera = cam;
+    if (cam && canvasRef.current) {
+      cam.aspect = canvasRef.current.clientWidth / Math.max(1, canvasRef.current.clientHeight);
+      cam.updateProjectionMatrix();
+    }
+    scene.render();
   }
 
   // 导出静帧（记入导出版本历史）
@@ -956,8 +982,18 @@ export default function DirectorPage() {
           className="h-8 w-48 bg-default-50 border-default-200 text-sm" />
         <Button size="sm" variant="flat" onClick={newProject}>新建</Button>
         <Button size="sm" variant="flat" onClick={saveProject}>保存</Button>
-        <Button size="sm" variant={cameraPreview ? 'solid' : 'flat'} color={cameraPreview ? 'primary' : 'default'}
-          onClick={toggleCameraPreview}>{cameraPreview ? '机位预览中' : '机位预览'}</Button>
+        {cameraPreview ? (
+          <Select size="sm" className="w-32 bg-default-50 border-default-200"
+            selectedKey={previewCamId || camMgrRef.current?.activeCamera?.id || ''}
+            onSelectionChange={k => switchPreviewCam(String(k))} title="切换预览的相机">
+            {(doc?.cameras || []).map(c => (
+              <SelectItem key={c.id} id={c.id}>{c.name || c.id.slice(0, 8)}</SelectItem>
+            ))}
+          </Select>
+        ) : (
+          <Button size="sm" variant="flat" color="default"
+            onClick={toggleCameraPreview}>机位预览</Button>
+        )}
         <div className="flex-1" />
         <Button size="sm" variant="flat" className="bg-[#34D399]/20 text-[#34D399]" isLoading={importing}
           onClick={() => (shotPicker ? setShotPicker(null) : openShotPicker())}

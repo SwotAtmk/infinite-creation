@@ -212,7 +212,6 @@ export default function DirectorPage() {
       }
       await applyDocument(d);
       setProjectId(id);
-      toast.success('已加载工程: ' + d.title);
     } catch (e) { toast.error(e.message); }
   }
 
@@ -306,7 +305,7 @@ export default function DirectorPage() {
   // 撤销 / 重做：弹出快照 → applyDocument 重建场景
   async function undo() {
     const stack = undoStackRef.current;
-    if (!stack.length) { toast.info('没有可撤销的操作'); return; }
+    if (!stack.length) return;
     const prev = stack[stack.length - 1];
     const current = snapshotScene();
     redoStackRef.current = [...redoStackRef.current, current];
@@ -314,11 +313,10 @@ export default function DirectorPage() {
     setHistTick(t => t + 1);
     await applyDocument(prev);
     markDirty();
-    toast.success('已撤销');
   }
   async function redo() {
     const stack = redoStackRef.current;
-    if (!stack.length) { toast.info('没有可重做的操作'); return; }
+    if (!stack.length) return;
     const next = stack[stack.length - 1];
     const current = snapshotScene();
     undoStackRef.current = [...undoStackRef.current, current];
@@ -326,7 +324,6 @@ export default function DirectorPage() {
     setHistTick(t => t + 1);
     await applyDocument(next);
     markDirty();
-    toast.success('已重做');
   }
 
   // 保存工程（同时自动记入布景历史）
@@ -348,7 +345,6 @@ export default function DirectorPage() {
       docRef.current = persisted;
       setDoc(persisted);
       clearDirty();
-      toast.success('已保存（第 ' + persisted.history.length + ' 版）');
     } catch (e) { toast.error(e.message); }
   }
 
@@ -393,7 +389,6 @@ export default function DirectorPage() {
     await actorMgrRef.current.add(def);
     setSelectedId(newId); setSelectedType('actor');
     sceneRef.current?.render();
-    toast.success('已复制角色');
   }
 
   // 添加角色
@@ -410,7 +405,6 @@ export default function DirectorPage() {
     setSelectedId(id); setSelectedType('actor');
     setAssetModal(null);
     sceneRef.current?.render();
-    toast.success('已添加角色');
   }
 
   // 添加道具
@@ -431,7 +425,6 @@ export default function DirectorPage() {
     setSelectedId(id); setSelectedType('prop');
     setAssetModal(null);
     sceneRef.current?.render();
-    toast.success('已添加道具');
   }
 
   // 添加相机
@@ -450,7 +443,6 @@ export default function DirectorPage() {
     camMgrRef.current.setActive(id);
     setSelectedId(id); setSelectedType('camera');
     sceneRef.current?.render();
-    toast.success('已添加相机');
   }
 
   // 添加运镜
@@ -464,7 +456,6 @@ export default function DirectorPage() {
     setSelectedMoveId(move.id); setSelectedType('move');
     markDirty();
     syncFrame(currentFrame);
-    toast.success('已添加运镜: ' + (MOVE_LABELS[kind] || kind));
   }
 
   // 更新运镜属性（起止帧 / 目标对象 / 参数方向）
@@ -493,7 +484,6 @@ export default function DirectorPage() {
     if (selectedMoveId === id) { setSelectedMoveId(null); setSelectedType(null); }
     markDirty();
     syncFrame(currentFrame);
-    toast.success('已删除运镜');
   }
 
   // 删除道具
@@ -551,7 +541,6 @@ export default function DirectorPage() {
     setPathModal(null);
     markDirty();
     syncFrame(currentFrame);
-    toast.success('已创建路径，' + (showPaths ? '已显示' : '点「路径」可查看'));
   }
 
   function removePath(id) {
@@ -632,9 +621,6 @@ export default function DirectorPage() {
       await applyDocument(d);
       markDirty();
       setShotPicker(null);
-      const m = res.meta || {};
-      toast.success('已从分镜搭建场景：' + (m.shot_count || 0) + ' 镜 / ' + (m.actors || m.actor_count || 0) + ' 角色 / '
-        + (m.cameras || 0) + ' 机位 / ' + (m.moves || 0) + ' 段运镜');
     } catch (e) {
       toast.error('从分镜生成失败：' + e.message);
     } finally {
@@ -712,7 +698,6 @@ export default function DirectorPage() {
     }
     setCameraPreview(next);
     scene.render();
-    toast.success(next ? '已进入机位预览（显示相机所见）' : '已回到导演视角');
   }
 
   // 预览中切换相机
@@ -741,7 +726,6 @@ export default function DirectorPage() {
     d.exports.push({ kind: 'still', frame: currentFrame, savedAt: new Date().toISOString(), name: `静帧 v${n}（${exportRes}）` });
     markDirty();
     downloadBlob(blob, `frame_${currentFrame}-v${n}-${exportRes}.png`);
-    toast.success('已导出静帧（静帧 v' + n + '，' + exportRes + '）');
   }
 
   // 导出工程 JSON
@@ -749,7 +733,6 @@ export default function DirectorPage() {
     const d = docRef.current;
     if (!d) return;
     downloadBlob(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' }), 'director-project.json');
-    toast.success('已导出工程');
   }
 
   // 导出预演视频：逐帧应用动画后用 MediaRecorder 录制
@@ -762,7 +745,6 @@ export default function DirectorPage() {
     if (playing) togglePlay(); // 先暂停播放，避免动画循环与导出争抢渲染
     setExportingVideo(true);
     setExportProgress('0/' + d.duration_frames);
-    toast.success('开始导出预演，请勿切换页面');
     try {
       const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera);
       const blob = await exporter.exportPreview(d, 24,
@@ -774,7 +756,6 @@ export default function DirectorPage() {
       d.exports.push({ kind: 'preview', frame: 0, savedAt: new Date().toISOString(), name: `预演 v${n}（${exportRes}）` });
       markDirty();
       downloadBlob(blob, `director-preview-v${n}-${exportRes}.webm`);
-      toast.success('预演视频已导出（预演 v' + n + '，' + exportRes + '）');
     } catch (e) {
       toast.error('导出失败：' + e.message);
     } finally {
@@ -796,7 +777,6 @@ export default function DirectorPage() {
         // PropManager/CameraManager 才能出现在视口；只 setDoc 不会渲染任何对象。
         await applyDocument(d);
         markDirty();
-        toast.success('识图完成，已导入 ' + (d.objects?.length || 0) + ' 个对象');
       }
     } catch (e) { toast.error(e.message); }
   }
@@ -888,7 +868,6 @@ export default function DirectorPage() {
     rebuildTimeline();
     markDirty();
     syncFrame(currentFrame);
-    toast.success('已记录关键帧: ' + property);
   }
   function removeTrack(targetId, property) {
     pushUndo();
@@ -922,14 +901,13 @@ export default function DirectorPage() {
     const d = docRef.current;
     if (!d) return;
     d.camera_cuts = d.camera_cuts || [];
-    if (currentFrame < 1) { toast.info('第 0 帧为起始机位，不能加切镜；请从第 1 帧起'); return; }
-    if (d.camera_cuts.some(c => c.frame === currentFrame)) { toast.info('该帧已有切镜'); return; }
+    if (currentFrame < 1) return;
+    if (d.camera_cuts.some(c => c.frame === currentFrame)) return;
     pushUndo();
     const camId = camMgrRef.current?.activeCamera?.id || d.default_camera_id || null;
     d.camera_cuts.push({ id: crypto.randomUUID(), frame: currentFrame, camera_id: camId });
     d.camera_cuts.sort((a, b) => a.frame - b.frame);
     markDirty();
-    toast.success('已在第 ' + currentFrame + ' 帧切到机位：' + (camMgrRef.current?.activeCamera?.name || camId || '默认'));
   }
   function removeCut(frame) {
     pushUndo();
@@ -944,7 +922,6 @@ export default function DirectorPage() {
     pushUndo();
     applyDocument(entry.document).then(() => {
       markDirty();
-      toast.success('已恢复到第 ' + entry.revision + ' 版');
     });
   }
 
@@ -1106,16 +1083,15 @@ export default function DirectorPage() {
                     {CAMERA_PRESETS.map(p => (
                       <Chip key={p} variant="flat" size="sm"
                         onClick={() => {
-                          if (selectedType !== 'camera') { toast.info('请先选中一个机位再应用预设'); return; }
+                          if (selectedType !== 'camera') return;
                           const subject = (doc?.objects || []).find(o => o.kind === 'actor');
-                          if (!subject) { toast.info('请先添加一个角色作为机位主体'); return; }
+                          if (!subject) return;
                           const cam = camMgrRef.current?.get(selectedId);
                           if (!cam) return;
                           pushUndo();
                           camMgrRef.current.applyPreset(cam, p, subject.id);
                           markDirty();
                           syncFrame(currentFrame);
-                          toast.success('已应用机位预设：' + (CAMERA_PRESET_LABELS[p] || p));
                         }}>{CAMERA_PRESET_LABELS[p] || p}</Chip>
                     ))}
                   </div>
@@ -1312,12 +1288,11 @@ export default function DirectorPage() {
                 sceneRef.current?.render();
               }} onPreset={(presetId) => {
                 const subject = (doc?.objects || []).find(o => o.kind === 'actor');
-                if (!subject) { toast.info('请先添加一个角色作为机位主体'); return; }
+                if (!subject) return;
                 pushUndo();
                 camMgrRef.current.applyPreset(selectedCam, presetId, subject.id);
                 markDirty();
                 syncFrame(currentFrame);
-                toast.success('已应用机位预设：' + presetId);
               }} />
               <KeyframeSection targetId={selectedId} doc={doc} currentFrame={currentFrame} recordProperty="focal_length_mm" recordLabel="焦距"
                 onRecord={() => recordKey(selectedId, 'focal_length_mm', selectedCam.focal_length_mm || 50)}

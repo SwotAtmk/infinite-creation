@@ -46,6 +46,9 @@ export default function DirectorPage() {
 
   const [doc, setDoc] = useState(null);
   const [projectId, setProjectId] = useState('');
+  const undoStackRef = useRef([]);   // 撤销栈：操作前的场景快照
+  const redoStackRef = useRef([]);   // 重做栈
+  const [, setHistTick] = useState(0); // 触发上一步/下一步按钮刷新
   const [selectedId, setSelectedId] = useState(null);
   const [selectedType, setSelectedType] = useState(null); // actor|prop|camera|move
   const [selectedMoveId, setSelectedMoveId] = useState(null); // 当前选中的运镜（属性面板用）
@@ -217,45 +220,83 @@ export default function DirectorPage() {
     scene.requestRender();
   }
 
-  // 保存工程
+  // 从 manager 提取当前场景的纯数据快照（无环、不嵌 history）——保存/撤销/布景历史共用
+  function snapshotScene() {
+    const d = docRef.current;
+    const objects = [];
+    for (const [id, actor] of actorMgrRef.current?.actors || []) {
+      objects.push({ id, kind: 'actor', name: actor.def.name, geometry_key: actor.def.geometry_key,
+        position: [actor.model.position.x, actor.model.position.y, actor.model.position.z],
+        rotation: [actor.model.quaternion.x, actor.model.quaternion.y, actor.model.quaternion.z, actor.model.quaternion.w],
+        scale: [actor.model.scale.x, actor.model.scale.y, actor.model.scale.z],
+        visible: actor.model.visible, color: actor.def.color || '#bdbdbd', pose: actor.def.pose || {} });
+    }
+    for (const [id, prop] of propMgrRef.current?.props || []) {
+      objects.push({ id, kind: 'prop', name: prop.def.name, geometry_key: prop.def.geometry_key,
+        position: [prop.model.position.x, prop.model.position.y, prop.model.position.z],
+        rotation: [prop.model.quaternion.x, prop.model.quaternion.y, prop.model.quaternion.z, prop.model.quaternion.w],
+        scale: [prop.model.scale.x, prop.model.scale.y, prop.model.scale.z],
+        visible: prop.model.visible, color: prop.def.color || '#bdbdbd' });
+    }
+    const cameras = [];
+    for (const [id, cam] of camMgrRef.current?.cameras || []) {
+      cameras.push({ id, name: cam.name || id, orientation_mode: cam.orientation_mode,
+        position: cam.position || [0, 2, 5], rotation: cam.rotation || [0,0,0,1],
+        focal_length_mm: cam.focal_length_mm || 50, focus_distance_m: cam.focus_distance_m || 5,
+        aperture_fstop: cam.aperture_fstop || 0, sensor_height_mm: cam.sensor_height_mm || 24,
+        near: cam.near || 0.1, far: cam.far || 100,
+        roll: cam.roll || 0, shift_x: cam.shift_x || 0, shift_y: cam.shift_y || 0,
+        camera_target: cam.camera_target || { mode: 'point', point: [0,1,0] } });
+    }
+    const scene = { ...d, objects, cameras, title: d.title };
+    const { history: _h, exports: _e, ...pure } = scene; // 快照不嵌历史/导出记录
+    return JSON.parse(JSON.stringify(pure)); // 深拷贝，切断引用
+  }
+
+  // 记录一步到撤销栈（操作前调用），同时清空重做栈
+  function pushUndo() {
+    if (!docRef.current || !sceneRef.current) return;
+    const snap = snapshotScene();
+    undoStackRef.current = [...undoStackRef.current.slice(-49), snap]; // 上限 50
+    redoStackRef.current = [];
+    setHistTick(t => t + 1);
+  }
+
+  // 撤销 / 重做：弹出快照 → applyDocument 重建场景
+  async function undo() {
+    const stack = undoStackRef.current;
+    if (!stack.length) { toast.info('没有可撤销的操作'); return; }
+    const prev = stack[stack.length - 1];
+    const current = snapshotScene();
+    redoStackRef.current = [...redoStackRef.current, current];
+    undoStackRef.current = stack.slice(0, -1);
+    setHistTick(t => t + 1);
+    await applyDocument(prev);
+    markDirty();
+    toast.success('已撤销');
+  }
+  async function redo() {
+    const stack = redoStackRef.current;
+    if (!stack.length) { toast.info('没有可重做的操作'); return; }
+    const next = stack[stack.length - 1];
+    const current = snapshotScene();
+    undoStackRef.current = [...undoStackRef.current, current];
+    redoStackRef.current = stack.slice(0, -1);
+    setHistTick(t => t + 1);
+    await applyDocument(next);
+    markDirty();
+    toast.success('已重做');
+  }
+
+  // 保存工程（同时自动记入布景历史）
   async function saveProject() {
     if (!projectId) { await newProject(); return; }
     try {
       const d = docRef.current;
-      const objects = [];
-      for (const [id, actor] of actorMgrRef.current.actors) {
-        objects.push({ id, kind: 'actor', name: actor.def.name, geometry_key: actor.def.geometry_key,
-          position: [actor.model.position.x, actor.model.position.y, actor.model.position.z],
-          rotation: [actor.model.quaternion.x, actor.model.quaternion.y, actor.model.quaternion.z, actor.model.quaternion.w],
-          scale: [actor.model.scale.x, actor.model.scale.y, actor.model.scale.z],
-          visible: actor.model.visible, color: actor.def.color || '#bdbdbd', pose: actor.def.pose || {} });
-      }
-      for (const [id, prop] of propMgrRef.current.props) {
-        objects.push({ id, kind: 'prop', name: prop.def.name, geometry_key: prop.def.geometry_key,
-          position: [prop.model.position.x, prop.model.position.y, prop.model.position.z],
-          rotation: [prop.model.quaternion.x, prop.model.quaternion.y, prop.model.quaternion.z, prop.model.quaternion.w],
-          scale: [prop.model.scale.x, prop.model.scale.y, prop.model.scale.z],
-          visible: prop.model.visible, color: prop.def.color || '#bdbdbd' });
-      }
-      const cameras = [];
-      for (const [id, cam] of camMgrRef.current.cameras) {
-        cameras.push({ id, name: cam.name || id, orientation_mode: cam.orientation_mode,
-          position: cam.position || [0, 2, 5], rotation: cam.rotation || [0,0,0,1],
-          focal_length_mm: cam.focal_length_mm || 50, focus_distance_m: cam.focus_distance_m || 5,
-          aperture_fstop: cam.aperture_fstop || 0, sensor_height_mm: cam.sensor_height_mm || 24,
-          near: cam.near || 0.1, far: cam.far || 100,
-          roll: cam.roll || 0, shift_x: cam.shift_x || 0, shift_y: cam.shift_y || 0,
-          camera_target: cam.camera_target || { mode: 'point', point: [0,1,0] } });
-      }
-      // 快照必须是无环的纯数据：history 硕中不能再嵌 document:updated（自引用会让
-      // exportProject 的 JSON.stringify 直接抛 "Converting circular structure"）。
-      // 先构造只含场景数据的 updated（不带历史），存历史时浅拷贝一份，再把历史挂回去。
+      const snapshot = snapshotScene();
       const prevHistory = Array.isArray(d.history) ? d.history : [];
-      const updated = { ...d, objects, cameras, title: d.title };
-      const { history: _drop, ...sceneOnly } = updated; // 场景快照不嵌历史，避免嵌套膨胀
-      const snapshot = JSON.parse(JSON.stringify(sceneOnly)); // 深拷贝，切断一切引用
       const history = [...prevHistory, { revision: prevHistory.length + 1, savedAt: new Date().toISOString(), document: snapshot }];
-      const persisted = { ...updated, history: history.slice(-10) };
+      const persisted = { ...snapshot, history: history.slice(-10), exports: d.exports || [] };
       await api.put('/api/director/projects/' + projectId, { document: persisted });
       docRef.current = persisted;
       setDoc(persisted);
@@ -266,6 +307,7 @@ export default function DirectorPage() {
 
   // 删除角色
   function deleteActor(id) {
+    pushUndo();
     const d = docRef.current;
     d.objects = d.objects.filter(o => o.id !== id);
     actorMgrRef.current?.remove(id);
@@ -275,6 +317,7 @@ export default function DirectorPage() {
 
   // 复制角色（位置右移 1 米便于区分）
   async function duplicateActor(id) {
+    pushUndo();
     const actor = actorMgrRef.current?.get(id);
     if (!actor) return;
     const d = docRef.current;
@@ -292,6 +335,7 @@ export default function DirectorPage() {
 
   // 添加角色
   async function addActor(geometryKey) {
+    pushUndo();
     const d = docRef.current;
     const id = crypto.randomUUID();
     const def = { id, kind: 'actor', name: '角色' + (d.objects.filter(o => o.kind === 'actor').length + 1),
@@ -311,6 +355,7 @@ export default function DirectorPage() {
     if ((d.objects || []).filter(o => o.kind === 'prop').length >= MAX_PROPS) {
       toast.error('道具已达上限 ' + MAX_PROPS + ' 个，请先删除部分道具'); return;
     }
+    pushUndo();
     const id = crypto.randomUUID();
     const shortName = geometryKey.replace(/^prop\./, '').replace(/\.v1$/, '');
     const label = PROP_LABELS[shortName] || shortName;
@@ -331,6 +376,7 @@ export default function DirectorPage() {
     if ((d.cameras || []).length >= MAX_CAMERAS) {
       toast.error('机位已达上限 ' + MAX_CAMERAS + ' 个，请先删除部分机位'); return;
     }
+    pushUndo();
     const id = crypto.randomUUID();
     const def = { id, name: '相机' + (d.cameras.length + 1), orientation_mode: 'look_at',
       position: [3, 2, 5], rotation: [0, 0, 0, 1], focal_length_mm: 50, focus_distance_m: 5,
@@ -345,6 +391,7 @@ export default function DirectorPage() {
 
   // 添加运镜
   function addMove(cameraId, kind, targetId) {
+    pushUndo();
     const d = docRef.current;
     const start = Math.min(currentFrame, Math.max(0, d.duration_frames - 1));
     const move = { id: crypto.randomUUID(), kind, camera_id: cameraId,
@@ -358,6 +405,7 @@ export default function DirectorPage() {
 
   // 更新运镜属性（起止帧 / 目标对象 / 参数方向）
   function updateMove(id, patch) {
+    pushUndo();
     const d = docRef.current;
     const mv = (d.camera_moves || []).find(m => m.id === id);
     if (!mv) return;
@@ -372,6 +420,7 @@ export default function DirectorPage() {
 
   // 删除运镜
   function removeMove(id) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     d.camera_moves = (d.camera_moves || []).filter(m => m.id !== id);
@@ -383,6 +432,7 @@ export default function DirectorPage() {
 
   // 删除道具
   function deleteProp(id) {
+    pushUndo();
     const d = docRef.current;
     d.objects = d.objects.filter(o => o.id !== id);
     propMgrRef.current?.remove(id);
@@ -405,6 +455,7 @@ export default function DirectorPage() {
   function addPath({ targetId, kind, start, end, startFrame, endFrame }) {
     const d = docRef.current;
     if (!targetId) { toast.error('请先选择要绑定路径的对象'); return; }
+    pushUndo();
     const sf = Math.max(0, Math.min(Number(startFrame) || 0, Number(endFrame) || 0));
     const ef = Math.min(d.duration_frames || 96, Math.max(Number(endFrame) || sf + 1, sf + 1));
     const def = { id: crypto.randomUUID(), kind, target_id: targetId,
@@ -420,6 +471,7 @@ export default function DirectorPage() {
   }
 
   function removePath(id) {
+    pushUndo();
     const d = docRef.current;
     d.motion_paths = (d.motion_paths || []).filter(p => p.id !== id);
     pathMgrRef.current?.remove(id);
@@ -526,6 +578,7 @@ export default function DirectorPage() {
       const result = await api.upload('/api/director/recognize', formData);
       const d = result.document;
       if (d) {
+        pushUndo();
         // 必须走 applyDocument：识图出的 objects/cameras 要真正重建到 ActorManager/
         // PropManager/CameraManager 才能出现在视口；只 setDoc 不会渲染任何对象。
         await applyDocument(d);
@@ -550,14 +603,24 @@ export default function DirectorPage() {
   const [exportsOpen, setExportsOpen] = useState(false);
   const [search, setSearch] = useState('');
 
-  // 未保存时拦截关闭/刷新
+  // 未保存时拦截关闭/刷新 + Ctrl+Z 撤销 / Ctrl+Shift+Z 重做
   useEffect(() => {
     const handler = (e) => { if (dirtyRef.current) { e.preventDefault(); e.returnValue = ''; } };
+    const keyHandler = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
+      // 输入框内不劫持（让浏览器自己的文本撤销生效）
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+      if (e.shiftKey) redo(); else undo();
+    };
     window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
+    window.addEventListener('keydown', keyHandler);
+    return () => { window.removeEventListener('beforeunload', handler); window.removeEventListener('keydown', keyHandler); };
   }, []);
 
   function updateLighting(patch) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     const clean = {};
@@ -569,6 +632,7 @@ export default function DirectorPage() {
 
   const ASPECT_PRESETS = { '16:9': [1920, 1080], '4:3': [1440, 1080], '1:1': [1080, 1080], '9:16': [1080, 1920] };
   function setAspect(mode) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     d.output.aspect_mode = mode;
@@ -577,6 +641,7 @@ export default function DirectorPage() {
     markDirty();
   }
   function swapOrientation(orient) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     const w = d.output.width, h = d.output.height;
@@ -594,6 +659,7 @@ export default function DirectorPage() {
   }
   // 记录关键帧：value 为该属性当前生效值；同帧覆盖，轨道按 frame 排序
   function recordKey(targetId, property, value) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     d.tracks = d.tracks || [];
@@ -612,12 +678,14 @@ export default function DirectorPage() {
     toast.success('已记录关键帧: ' + property);
   }
   function removeTrack(targetId, property) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     d.tracks = (d.tracks || []).filter(t => !(t.target_id === targetId && t.property === property));
     rebuildTimeline(); markDirty(); syncFrame(currentFrame);
   }
   function removeKey(targetId, property, frame) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     const track = (d.tracks || []).find(t => t.target_id === targetId && t.property === property);
@@ -627,6 +695,7 @@ export default function DirectorPage() {
     rebuildTimeline(); markDirty(); syncFrame(currentFrame);
   }
   function setTrackEasing(targetId, property, easing) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     const track = (d.tracks || []).find(t => t.target_id === targetId && t.property === property);
@@ -642,6 +711,7 @@ export default function DirectorPage() {
     d.camera_cuts = d.camera_cuts || [];
     if (currentFrame < 1) { toast.info('第 0 帧为起始机位，不能加切镜；请从第 1 帧起'); return; }
     if (d.camera_cuts.some(c => c.frame === currentFrame)) { toast.info('该帧已有切镜'); return; }
+    pushUndo();
     const camId = camMgrRef.current?.activeCamera?.id || d.default_camera_id || null;
     d.camera_cuts.push({ id: crypto.randomUUID(), frame: currentFrame, camera_id: camId });
     d.camera_cuts.sort((a, b) => a.frame - b.frame);
@@ -649,6 +719,7 @@ export default function DirectorPage() {
     toast.success('已在第 ' + currentFrame + ' 帧切到机位：' + (camMgrRef.current?.activeCamera?.name || camId || '默认'));
   }
   function removeCut(frame) {
+    pushUndo();
     const d = docRef.current;
     if (!d) return;
     d.camera_cuts = (d.camera_cuts || []).filter(c => c.frame !== frame);
@@ -658,6 +729,7 @@ export default function DirectorPage() {
   // 恢复布景历史快照
   function restoreHistory(entry) {
     if (!window.confirm('恢复到第 ' + entry.revision + ' 版？当前未保存修改将丢失')) return;
+    pushUndo();
     applyDocument(entry.document).then(() => {
       markDirty();
       toast.success('已恢复到第 ' + entry.revision + ' 版');
@@ -689,6 +761,8 @@ export default function DirectorPage() {
         <Button size="sm" variant="flat" onClick={() => { window.location.href = '/?mode=agent'; }}>← 返回</Button>
         <span className="text-base font-semibold">3D 导演台</span>
         {dirty && <span className="text-xs px-2 py-0.5 rounded-full bg-[#F59E0B]/20 text-[#F59E0B]">未保存修改</span>}
+        <Button size="sm" variant="flat" isDisabled={undoStackRef.current.length === 0} onClick={undo} title="撤销 (Ctrl+Z)">↶ 上一步</Button>
+        <Button size="sm" variant="flat" isDisabled={redoStackRef.current.length === 0} onClick={redo} title="重做 (Ctrl+Shift+Z)">↷ 下一步</Button>
         <Input defaultValue="未命名工程" onChange={e => { if (docRef.current) { docRef.current.title = e.target.value; markDirty(); } }}
           className="h-8 w-48 bg-[#1E222C] border-[#2A2F3A] text-sm" />
         <Button size="sm" variant="flat" onClick={newProject}>新建</Button>
@@ -777,6 +851,7 @@ export default function DirectorPage() {
                           if (!subject) { toast.info('请先添加一个角色作为机位主体'); return; }
                           const cam = camMgrRef.current?.get(selectedId);
                           if (!cam) return;
+                          pushUndo();
                           camMgrRef.current.applyPreset(cam, p, subject.id);
                           markDirty();
                           syncFrame(currentFrame);
@@ -923,7 +998,7 @@ export default function DirectorPage() {
                 if (prop === 'pose') actorMgrRef.current.applyPose(selectedId, val);
                 markDirty();
                 sceneRef.current?.render();
-              }} onDelete={() => { deleteActor(selectedId); markDirty(); }} onDuplicate={() => duplicateActor(selectedId)} />
+              }} onBeforeChange={pushUndo} onDelete={() => { deleteActor(selectedId); markDirty(); }} onDuplicate={() => duplicateActor(selectedId)} />
               <KeyframeSection targetId={selectedId} doc={doc} currentFrame={currentFrame} recordProperty="pose" recordLabel="姿态"
                 onRecord={() => recordKey(selectedId, 'pose', { ...selectedActor.def.pose })}
                 onJump={f => syncFrame(f)} onRemoveTrack={removeTrack} onRemoveKey={removeKey} onSetEasing={setTrackEasing} />
@@ -966,6 +1041,7 @@ export default function DirectorPage() {
               }} onPreset={(presetId) => {
                 const subject = (doc?.objects || []).find(o => o.kind === 'actor');
                 if (!subject) { toast.info('请先添加一个角色作为机位主体'); return; }
+                pushUndo();
                 camMgrRef.current.applyPreset(selectedCam, presetId, subject.id);
                 markDirty();
                 syncFrame(currentFrame);
@@ -1188,7 +1264,7 @@ function KeyframeSection({ targetId, doc, currentFrame, recordProperty, recordLa
 }
 
 // 角色属性面板：改名 / 变换 / 颜色 / 姿态预设 / 26 骨骼参数微调 / 复制删除
-function ActorPanel({ actor, onChange, onDelete, onDuplicate }) {
+function ActorPanel({ actor, onChange, onBeforeChange, onDelete, onDuplicate }) {
   const def = actor.def;
   // 当前生效参数 = 中性基线 + 已保存的覆盖；预设命中时高亮对应选项，否则显示「自定义」
   const params = { ...ACTOR_POSES.neutral, ...(def.pose || {}) };
@@ -1200,6 +1276,7 @@ function ActorPanel({ actor, onChange, onDelete, onDuplicate }) {
   const toggleGroup = (g) => setCollapsed((c) => ({ ...c, [g]: !c[g] }));
 
   function applyPreset(name) {
+    onBeforeChange?.();
     setPreset(name);
     onChange('pose', { ...ACTOR_POSES[name] });
   }

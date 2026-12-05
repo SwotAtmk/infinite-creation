@@ -33,6 +33,12 @@ const POSE_GROUPS = [
 const POSE_RANGES = Object.fromEntries(POSE_PARAMETERS);
 // 新增角色的默认区分色：一眼分清不同人物（保存时随 def.color 持久化）
 const ACTOR_COLORS = ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#8B5CF6', '#06B6D4', '#EC4899', '#84CC16'];
+// HeroUI Select 的 onSelectionChange 参数是 Set（不是裸字符串），统一取首个 key
+function selKey(k) {
+  if (k instanceof Set) return [...k][0] ?? '';
+  if (k && typeof k === 'object' && 'currentKey' in k) return String(k.currentKey ?? '');
+  return k == null ? '' : String(k);
+}
 
 export default function DirectorPage() {
   const toast = useToast();
@@ -62,6 +68,11 @@ export default function DirectorPage() {
   const [pathModal, setPathModal] = useState(null); // 新建路径弹窗
   const [shotRefsOpen, setShotRefsOpen] = useState(false); // 分镜参考帧清单
   const [shotRefs, setShotRefs] = useState([]);
+  const [sourceProjects, setSourceProjects] = useState([]);
+  const [sourceProjectId, setSourceProjectId] = useState('');
+  const [sourceChapters, setSourceChapters] = useState([]);
+  const [sourceChapter, setSourceChapter] = useState('');
+  const [importing, setImporting] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [aiMessages, setAiMessages] = useState([]); // {role:'user'|'assistant', content}
   const [aiInput, setAiInput] = useState('');
@@ -104,6 +115,11 @@ export default function DirectorPage() {
         if (projects.items?.length) {
           await loadProject(projects.items[0].id);
         }
+      } catch {}
+      // 加载可用于「从分镜生成」的 infinite 项目列表
+      try {
+        const r = await api.get('/api/projects?type=agent&pageSize=100');
+        setSourceProjects(r?.items || []);
       } catch {}
       // resize
       const onResize = () => {
@@ -546,6 +562,42 @@ export default function DirectorPage() {
     })();
   }
 
+  // 选择来源项目后加载它的章节（供「从分镜生成」按章节过滤）
+  async function onSourceProjectChange(pid) {
+    setSourceProjectId(pid);
+    setSourceChapter('');
+    setSourceChapters([]);
+    if (!pid) return;
+    try {
+      const chs = await api.get('/api/projects/' + pid + '/chapters');
+      setSourceChapters(Array.isArray(chs) ? chs : []);
+    } catch {}
+  }
+
+  // 从分镜审查数据自动搭建场景：角色/道具资产 + 机位景别 + 运镜描述
+  async function importFromShots() {
+    if (!sourceProjectId) { toast.error('请先选择来源项目'); return; }
+    if (importing) return;
+    setImporting(true);
+    try {
+      const qs = new URLSearchParams({ projectId: sourceProjectId });
+      if (sourceChapter) qs.set('chapter', sourceChapter);
+      const res = await api.get('/api/director/import-shots?' + qs.toString());
+      const d = res?.document;
+      if (!d) throw new Error(res?.error || '生成失败');
+      pushUndo();
+      await applyDocument(d);
+      markDirty();
+      const m = res.meta || {};
+      toast.success('已从分镜搭建场景：' + (m.shot_count || 0) + ' 镜 / ' + (m.actors || m.actor_count || 0) + ' 角色 / '
+        + (m.cameras || 0) + ' 机位 / ' + (m.moves || 0) + ' 段运镜');
+    } catch (e) {
+      toast.error('从分镜生成失败：' + e.message);
+    } finally {
+      setImporting(false);
+    }
+  }
+
   // AI 助手：一句话生成/修改场景
   async function sendAiMessage(text) {
     const msg = String(text || '').trim();
@@ -867,6 +919,19 @@ export default function DirectorPage() {
         <Button size="sm" variant={cameraPreview ? 'solid' : 'flat'} color={cameraPreview ? 'primary' : 'default'}
           onClick={toggleCameraPreview}>{cameraPreview ? '机位预览中' : '机位预览'}</Button>
         <div className="flex-1" />
+        <Select size="sm" className="w-32 bg-[#1E222C] border-[#2A2F3A]"
+          selectedKey={sourceProjectId} onSelectionChange={k => onSourceProjectChange(selKey(k))}
+          placeholder="来源项目" title="选择要导入分镜的 infinite 项目">
+          {sourceProjects.map(pj => <SelectItem key={pj.id} id={pj.id}>{pj.name || pj.id}</SelectItem>)}
+        </Select>
+        <Select size="sm" className="w-28 bg-[#1E222C] border-[#2A2F3A]"
+          selectedKey={sourceChapter} onSelectionChange={k => setSourceChapter(selKey(k))}
+          placeholder="全部章节" title="只导入某章的分镜（不选=全部）" isDisabled={!sourceChapters.length}>
+          <SelectItem key="" id="">全部章节</SelectItem>
+          {sourceChapters.map(c => <SelectItem key={c.id} id={c.title}>{c.title}（{c.shotCount || 0}镜）</SelectItem>)}
+        </Select>
+        <Button size="sm" variant="flat" className="bg-[#34D399]/20 text-[#34D399]" isLoading={importing}
+          onClick={importFromShots} title="读取分镜审查数据，用内置角色/道具/机位/运镜自动搭建场景">从分镜生成</Button>
         <Button size="sm" variant="flat" className="bg-[#A78BFA]/20 text-[#A78BFA]"
           onClick={() => setAiChatOpen(!aiChatOpen)}>AI 助手</Button>
         <label className="cursor-pointer">

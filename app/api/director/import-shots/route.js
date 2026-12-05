@@ -1,0 +1,69 @@
+// 从 infinite 项目的分镜审查数据生成 3D 导演台工程文档
+// GET /api/director/import-shots?projectId=xxx&chapter=标题&fps=24
+import { NextResponse } from 'next/server';
+import { Projects, Assets, Shots, Chapters } from '@/lib/core/index.js';
+import { shotsToDocument } from '@/lib/director/shot-bridge.js';
+import { validateDocument, DirectorSchemaError } from '@/lib/director/schema.js';
+import { MAX_PROPS } from '@/lib/director/constants.js';
+
+export const dynamic = 'force-dynamic';
+
+function guessGender(a) {
+  const text = [a.name, a.description, a.voice_desc].filter(Boolean).join(' ');
+  if (/女|姑娘|小姐|妈|姐|妹|婆婆|她们|她/.test(text)) return 'female';
+  return 'male';
+}
+
+export async function GET(req) {
+  const url = new URL(req.url);
+  const projectId = url.searchParams.get('projectId') || '';
+  const chapter = url.searchParams.get('chapter') || '';
+  const fps = Math.max(12, Math.min(60, Number(url.searchParams.get('fps')) || 24));
+  if (!projectId) return NextResponse.json({ error: '缺少 projectId' }, { status: 400 });
+  const project = Projects.get(projectId);
+  if (!project) return NextResponse.json({ error: '项目不存在' }, { status: 404 });
+
+  try {
+    // listNarrative 按「章节 seq → 章内镜号」排序，切镜顺序与成片一致
+    let shots = typeof Shots.listNarrative === 'function' ? Shots.listNarrative(projectId) : Shots.list(projectId);
+    if (chapter) {
+      let targetTitle = chapter;
+      const chapters = Chapters.list(projectId);
+      const hit = chapters.find(c => c.title === chapter || c.id === chapter);
+      if (hit) targetTitle = hit.title;
+      shots = shots.filter(s => s.chapter === targetTitle);
+    }
+    if (!shots.length) return NextResponse.json({ error: chapter ? '该章节没有分镜' : '该项目还没有分镜，请先到「分镜审查」生成分镜' }, { status: 400 });
+
+    const assets = Assets.list(projectId);
+    // 角色映射：优先用分镜里 character_ids 实际引用的资产，按引用顺序摆位/取色
+    const allActors = assets.filter(a => a.category === 'character');
+    const actors = allActors.map(a => ({ id: a.id, name: a.name, gender: guessGender(a), description: a.description }));
+    const propAssets = assets.filter(a => ['prop', 'scene', 'other'].includes(a.category));
+    const props = propAssets.slice(0, MAX_PROPS).map(a => ({ id: a.id, name: a.name, category: a.category }));
+
+    const doc = shotsToDocument({ shots, actors, props, title: chapter ? chapter + '·导演台' : (project.name || '分镜') + '·导演台', fps });
+    try {
+      validateDocument(doc);
+    } catch (e) {
+      if (e instanceof DirectorSchemaError) {
+        return NextResponse.json({ error: '分镜生成文档校验失败：' + e.message, code: e.code }, { status: 500 });
+      }
+      throw e;
+    }
+    return NextResponse.json({
+      document: doc,
+      meta: {
+        ...doc.meta,
+        project_id: projectId,
+        chapter: chapter || '全部章节',
+        cameras: doc.cameras.length,
+        moves: doc.camera_moves.length,
+        cuts: doc.camera_cuts.length,
+        move_kinds: [...new Set(doc.camera_moves.map(m => m.kind))],
+      },
+    });
+  } catch (e) {
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}

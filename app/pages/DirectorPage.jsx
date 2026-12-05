@@ -243,6 +243,7 @@ export default function DirectorPage() {
           focal_length_mm: cam.focal_length_mm || 50, focus_distance_m: cam.focus_distance_m || 5,
           aperture_fstop: cam.aperture_fstop || 0, sensor_height_mm: cam.sensor_height_mm || 24,
           near: cam.near || 0.1, far: cam.far || 100,
+          roll: cam.roll || 0, shift_x: cam.shift_x || 0, shift_y: cam.shift_y || 0,
           camera_target: cam.camera_target || { mode: 'point', point: [0,1,0] } });
       }
       // 快照必须是无环的纯数据：history 硕中不能再嵌 document:updated（自引用会让
@@ -746,6 +747,25 @@ export default function DirectorPage() {
                     {cam.name || cam.id.slice(0, 8)}
                   </div>
                 ))}
+                <div className="pt-2 border-t border-[#2A2F3A] space-y-1">
+                  <div className="text-xs text-[#9CA3AF]">机位预设{selectedType === 'camera' ? '（应用到当前机位）' : '（先选中机位）'}</div>
+                  <div className="flex flex-wrap gap-1">
+                    {CAMERA_PRESETS.map(p => (
+                      <Chip key={p} variant="flat" size="sm"
+                        onClick={() => {
+                          if (selectedType !== 'camera') { toast.info('请先选中一个机位再应用预设'); return; }
+                          const subject = (doc?.objects || []).find(o => o.kind === 'actor');
+                          if (!subject) { toast.info('请先添加一个角色作为机位主体'); return; }
+                          const cam = camMgrRef.current?.get(selectedId);
+                          if (!cam) return;
+                          camMgrRef.current.applyPreset(cam, p, subject.id);
+                          markDirty();
+                          syncFrame(currentFrame);
+                          toast.success('已应用机位预设：' + (CAMERA_PRESET_LABELS[p] || p));
+                        }}>{CAMERA_PRESET_LABELS[p] || p}</Chip>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
             {leftTab === 'moves' && (
@@ -882,8 +902,19 @@ export default function DirectorPage() {
           )}
           {selectedType === 'camera' && selectedCam && (
             <>
-              <CameraPanel camera={selectedCam} onChange={(prop, val) => {
+              <CameraPanel camera={selectedCam} objects={doc?.objects || []} currentFrame={currentFrame} onChange={(prop, val) => {
                 if (val !== undefined) selectedCam[prop] = val;
+                camMgrRef.current._apply(selectedCam, currentFrame);
+                markDirty();
+                sceneRef.current?.render();
+              }} onTargetChange={(patch) => {
+                const nt = { ...(selectedCam.camera_target || { mode: 'point', point: [0, 1, 0] }), ...patch };
+                // 切到对象/骨骼模式且未指定目标时，默认选第一个角色，避免空目标警告
+                if ((patch.mode === 'object' || patch.mode === 'bone') && !nt.target_id) {
+                  const first = (doc?.objects || []).find(o => o.kind === 'actor') || (doc?.objects || [])[0];
+                  if (first) nt.target_id = first.id;
+                }
+                selectedCam.camera_target = nt;
                 camMgrRef.current._apply(selectedCam, currentFrame);
                 markDirty();
                 sceneRef.current?.render();
@@ -1194,7 +1225,9 @@ const CAMERA_PRESET_LABELS = {
   current: '当前', front_medium: '正面中景', front_close: '正面特写', side_close: '侧面特写',
   over_left: '左后方', over_right: '右后方', high_45: '高45°', low_angle: '低角度', bird: '鸟瞰', dutch: '荷兰角',
 };
-function CameraPanel({ camera, onChange, onPreset }) {
+function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset }) {
+  const t = camera.camera_target || { mode: 'point', point: [0, 1, 0] };
+  const targetObj = objects.find(o => o.id === t.target_id);
   return (
     <div className="space-y-3">
       <div className="text-sm font-semibold">{camera.name || '相机'}</div>
@@ -1210,11 +1243,80 @@ function CameraPanel({ camera, onChange, onPreset }) {
         <SelectItem key="free" id="free">自由视角</SelectItem>
         <SelectItem key="look_at" id="look_at">注视模式</SelectItem>
       </Select>
-      <Vec3Row label="位置" value={camera._three?.position || [0, 2, 5]} onChange={v => { camera.position = v; onChange('position', v); }} />
-      <SliderRow label="焦距" min={18} max={120} value={camera.focal_length_mm || 50}
+      {camera.orientation_mode === 'free' ? (
+        <QuatRow label="视角旋转" value={camera.rotation || [0, 0, 0, 1]} onChange={v => onChange('rotation', v)} />
+      ) : (
+        <>
+          <div>
+            <div className="text-xs text-[#9CA3AF] mb-1">注视目标</div>
+            <Select selectedKey={t.mode} onSelectionChange={k => onTargetChange({ mode: String(k) })} size="sm" className="w-full">
+              <SelectItem key="point" id="point">空间点</SelectItem>
+              <SelectItem key="object" id="object">对象</SelectItem>
+              <SelectItem key="bone" id="bone">骨骼</SelectItem>
+            </Select>
+          </div>
+          {t.mode === 'point' && (
+            <Vec3Row label="空间点坐标" value={t.point || [0, 1, 0]} onChange={v => onTargetChange({ point: v })} />
+          )}
+          {(t.mode === 'object' || t.mode === 'bone') && (
+            <>
+              <div>
+                <div className="text-xs text-[#9CA3AF] mb-1">目标对象</div>
+                <Select selectedKey={t.target_id || ''} onSelectionChange={k => onTargetChange({ target_id: String(k) })} size="sm" className="w-full">
+                  {objects.map(o => <SelectItem key={o.id} id={o.id}>{o.name || o.id}</SelectItem>)}
+                </Select>
+                {!targetObj && <div className="text-[10px] text-[#F59E0B] mt-1">未找到目标对象，注视将回退到场景中心</div>}
+              </div>
+              {t.mode === 'bone' && (
+                <div>
+                  <div className="text-xs text-[#9CA3AF] mb-1">骨骼名</div>
+                  <Input defaultValue={t.bone || ''} size="sm" placeholder="如 head / right_hand"
+                    onChange={e => onTargetChange({ bone: e.target.value })} className="bg-[#1E222C] border-[#2A2F3A]" />
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+      <Vec3Row label="位置" value={Array.isArray(camera.position) ? camera.position : (camera._three ? [camera._three.position.x, camera._three.position.y, camera._three.position.z] : [3, 2, 5])} onChange={v => { camera.position = v; onChange('position', v); }} />
+      <SliderRow label="焦距 (mm)" min={18} max={120} value={camera.focal_length_mm || 50}
         onChange={v => { camera.focal_length_mm = v; onChange('focal_length_mm', v); }} />
-      <SliderRow label="光圈" min={0} max={32} step={0.1} value={camera.aperture_fstop || 0}
+      <SliderRow label="传感器高度 (mm)" min={1} max={100} value={camera.sensor_height_mm || 24}
+        onChange={v => { camera.sensor_height_mm = v; onChange('sensor_height_mm', v); }} />
+      <SliderRow label="对焦距离 (m)" min={0.2} max={200} step={0.5} value={camera.focus_distance_m || 5}
+        onChange={v => { camera.focus_distance_m = v; onChange('focus_distance_m', v); }} />
+      <SliderRow label="光圈 f/" min={0} max={32} step={0.1} value={camera.aperture_fstop || 0}
         onChange={v => { camera.aperture_fstop = v; onChange('aperture_fstop', v); }} />
+      <SliderRow label="焦点方向 roll (°)" min={-180} max={180} value={camera.roll || 0}
+        onChange={v => { camera.roll = v; onChange('roll', v); }} />
+      <div className="flex gap-2">
+        <div className="flex-1">
+          <div className="text-xs text-[#9CA3AF] mb-1">旁轴 X</div>
+          <Input type="number" step="0.01" size="sm" defaultValue={camera.shift_x || 0}
+            onChange={e => { camera.shift_x = parseFloat(e.target.value) || 0; onChange('shift_x', camera.shift_x); }}
+            className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs" />
+        </div>
+        <div className="flex-1">
+          <div className="text-xs text-[#9CA3AF] mb-1">旁轴 Y</div>
+          <Input type="number" step="0.01" size="sm" defaultValue={camera.shift_y || 0}
+            onChange={e => { camera.shift_y = parseFloat(e.target.value) || 0; onChange('shift_y', camera.shift_y); }}
+            className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs" />
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <div className="flex-1">
+          <div className="text-xs text-[#9CA3AF] mb-1">近裁剪</div>
+          <Input type="number" step="0.01" size="sm" defaultValue={camera.near ?? 0.1}
+            onChange={e => { camera.near = parseFloat(e.target.value) || 0.1; onChange('near', camera.near); }}
+            className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs" />
+        </div>
+        <div className="flex-1">
+          <div className="text-xs text-[#9CA3AF] mb-1">远裁剪</div>
+          <Input type="number" step="1" size="sm" defaultValue={camera.far ?? 100}
+            onChange={e => { camera.far = parseFloat(e.target.value) || 100; onChange('far', camera.far); }}
+            className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs" />
+        </div>
+      </div>
     </div>
   );
 }

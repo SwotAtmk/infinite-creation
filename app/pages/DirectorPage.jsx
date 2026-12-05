@@ -60,6 +60,10 @@ export default function DirectorPage() {
   const [pathModal, setPathModal] = useState(null); // 新建路径弹窗
   const [shotRefsOpen, setShotRefsOpen] = useState(false); // 分镜参考帧清单
   const [shotRefs, setShotRefs] = useState([]);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [aiMessages, setAiMessages] = useState([]); // {role:'user'|'assistant', content}
+  const [aiInput, setAiInput] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
   const [showPaths, setShowPaths] = useState(false);
   const [cameraPreview, setCameraPreview] = useState(false);
   const [exportingVideo, setExportingVideo] = useState(false);
@@ -488,6 +492,31 @@ export default function DirectorPage() {
     })();
   }
 
+  // AI 助手：一句话生成/修改场景
+  async function sendAiMessage(text) {
+    const msg = String(text || '').trim();
+    if (!msg || aiBusy) return;
+    const history = aiMessages.slice(-8);
+    setAiMessages(m => [...m, { role: 'user', content: msg }]);
+    setAiInput('');
+    setAiBusy(true);
+    try {
+      const res = await api.post('/api/director/chat', {
+        message: msg, document: snapshotScene(), history,
+      });
+      if (res?.document) {
+        pushUndo();
+        await applyDocument(res.document);
+        markDirty();
+      }
+      setAiMessages(m => [...m, { role: 'assistant', content: res?.reply || '已完成' }]);
+    } catch (e) {
+      setAiMessages(m => [...m, { role: 'assistant', content: '失败：' + (e.message || '未知错误') }]);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
   // 播放控制
   function togglePlay() {
     if (playing) { sceneRef.current?.pause(); setPlaying(false); }
@@ -755,7 +784,7 @@ export default function DirectorPage() {
   const selectedMove = selectedType === 'move' ? (doc?.camera_moves || []).find(m => m.id === selectedMoveId) : null;
 
   return (
-    <div className="flex flex-col h-screen bg-[#0F1115] text-[#E5E7EB]">
+    <div className="relative flex flex-col h-screen bg-[#0F1115] text-[#E5E7EB]">
       {/* 顶栏 */}
       <div className="flex items-center gap-3 px-4 py-2 bg-[#171A21] border-b border-[#2A2F3A] shrink-0">
         <Button size="sm" variant="flat" onClick={() => { window.location.href = '/?mode=agent'; }}>← 返回</Button>
@@ -770,8 +799,10 @@ export default function DirectorPage() {
         <Button size="sm" variant={cameraPreview ? 'solid' : 'flat'} color={cameraPreview ? 'primary' : 'default'}
           onClick={toggleCameraPreview}>{cameraPreview ? '机位预览中' : '机位预览'}</Button>
         <div className="flex-1" />
+        <Button size="sm" variant="flat" className="bg-[#A78BFA]/20 text-[#A78BFA]"
+          onClick={() => setAiChatOpen(!aiChatOpen)}>AI 助手</Button>
         <label className="cursor-pointer">
-          <Button size="sm" variant="flat" className="bg-[#22D3EE]/20 text-[#22D3EE]">AI 识图导入</Button>
+          <Button size="sm" variant="flat" className="bg-[#22D3EE]/20 text-[#22D3EE]" title="上传参考图，AI 分析出角色/道具/机位生成场景">AI 识图导入</Button>
           <input type="file" accept="image/*" className="hidden" onChange={e => { if (e.target.files[0]) recognizeImage(e.target.files[0]); }} />
         </label>
         <Button size="sm" variant="flat" onClick={exportProject}>导出工程</Button>
@@ -1176,6 +1207,41 @@ export default function DirectorPage() {
           <ModalFooter><Button variant="flat" onClick={() => setShotRefsOpen(false)}>关闭</Button></ModalFooter>
         </ModalContent>
       </Modal>
+
+      {/* AI 助手浮动面板：一句话生成/修改场景 */}
+      {aiChatOpen && (
+        <div className="absolute top-12 right-3 z-40 w-96 max-h-[70vh] flex flex-col rounded-xl border border-[#3A3050] bg-[#1A1723]/97 shadow-2xl">
+          <div className="flex items-center gap-2 px-3 py-2 border-b border-[#2A2F3A]">
+            <span className="text-sm font-semibold text-[#C4B5FD]">AI 导演助手</span>
+            <span className="text-[10px] text-[#9CA3AF] flex-1">一句话生成/修改场景</span>
+            <button type="button" className="text-[#9CA3AF] hover:text-white" onClick={() => setAiChatOpen(false)}>✕</button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3 space-y-2 min-h-24">
+            {aiMessages.length === 0 ? (
+              <div className="space-y-2">
+                <div className="text-xs text-[#9CA3AF]">试试这样说：</div>
+                {['一个古风庭院，两个角色对峙，主机位正面中景', '加一把剑在主角色旁边', '给机位加一个环绕运镜'].map(s => (
+                  <button key={s} type="button" onClick={() => sendAiMessage(s)}
+                    className="w-full text-left text-xs rounded-lg bg-[#2A2F3A] hover:bg-[#3A3F4A] px-2 py-1.5 text-[#E5E7EB]">「{s}」</button>
+                ))}
+              </div>
+            ) : aiMessages.map((m, i) => (
+              <div key={i} className={'text-xs rounded-lg px-2 py-1.5 whitespace-pre-wrap ' +
+                (m.role === 'user' ? 'bg-[#22D3EE]/20 text-[#22D3EE] ml-6' : 'bg-[#2A2F3A] text-[#E5E7EB] mr-6')}>
+                {m.content}
+              </div>
+            ))}
+            {aiBusy && <div className="text-xs text-[#9CA3AF]">AI 正在生成场景…</div>}
+          </div>
+          <div className="p-2 border-t border-[#2A2F3A] flex gap-2">
+            <input value={aiInput} onChange={e => setAiInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAiMessage(aiInput); } }}
+              placeholder="描述场景或修改要求…" disabled={aiBusy}
+              className="flex-1 bg-[#1E222C] border border-[#2A2F3A] rounded-lg px-2 py-1.5 text-xs text-[#E5E7EB] outline-none focus:border-[#A78BFA]" />
+            <Button size="sm" color="primary" isLoading={aiBusy} onPress={() => sendAiMessage(aiInput)}>发送</Button>
+          </div>
+        </div>
+      )}
       {loadingOverlay}
     </div>
   );

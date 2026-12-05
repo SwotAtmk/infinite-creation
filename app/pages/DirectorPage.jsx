@@ -231,6 +231,14 @@ export default function DirectorPage() {
       if (move) camMgrRef.current.applyMove(tmp, frame, move);
       camMgrRef.current._apply(tmp, frame);
     }
+    // 机位预览跟随当前激活机位（切镜切换后自动换视角）
+    if (cameraPreview && active?._three && scene.renderCamera !== active._three) {
+      scene.renderCamera = active._three;
+      if (canvasRef.current) {
+        scene.renderCamera.aspect = canvasRef.current.clientWidth / Math.max(1, canvasRef.current.clientHeight);
+        scene.renderCamera.updateProjectionMatrix();
+      }
+    }
     scene.requestRender();
   }
 
@@ -469,6 +477,23 @@ export default function DirectorPage() {
     propMgrRef.current?.remove(id);
     setSelectedId(null); setSelectedType(null);
     markDirty();
+    setDoc({ ...docRef.current });
+    sceneRef.current?.render();
+  }
+
+  // 删除机位：同时清掉引用它的运镜/切镜，避免悬空引用
+  function deleteCamera(id) {
+    pushUndo();
+    const d = docRef.current;
+    d.cameras = (d.cameras || []).filter(c => c.id !== id);
+    d.camera_moves = (d.camera_moves || []).filter(m => m.camera_id !== id);
+    d.camera_cuts = (d.camera_cuts || []).filter(c => c.camera_id !== id);
+    if (d.default_camera_id === id) d.default_camera_id = d.cameras[0]?.id || null;
+    camMgrRef.current?.remove(id);
+    if (cameraPreview) { sceneRef.current.renderCamera = null; setCameraPreview(false); sceneRef.current.controls.enabled = true; }
+    setSelectedId(null); setSelectedType(null);
+    markDirty();
+    setDoc({ ...docRef.current });
     sceneRef.current?.render();
   }
 
@@ -567,15 +592,21 @@ export default function DirectorPage() {
     const scene = sceneRef.current;
     if (!scene) return;
     const next = !cameraPreview;
+    if (next && !camMgrRef.current?.activeCamera) {
+      const first = camMgrRef.current?.all()?.[0];
+      if (first) camMgrRef.current.setActive(first.id);
+    }
     const cam = next ? camMgrRef.current?.activeCamera?._three || null : null;
+    // 预览模式：渲染机位真实视角，禁用轨道控制（拖动导演相机对预览无意义）
     scene.renderCamera = cam;
+    scene.controls.enabled = !next;
     if (cam && canvasRef.current) {
       cam.aspect = canvasRef.current.clientWidth / Math.max(1, canvasRef.current.clientHeight);
       cam.updateProjectionMatrix();
     }
     setCameraPreview(next);
     scene.render();
-    toast.success(next ? '已进入机位预览' : '已回到导演视角');
+    toast.success(next ? '已进入机位预览（显示相机所见）' : '已回到导演视角');
   }
 
   // 导出静帧（记入导出版本历史）
@@ -797,6 +828,9 @@ export default function DirectorPage() {
   const visibleActors = q
     ? (doc?.objects || []).filter(o => o.kind === 'actor' && (o.name || o.id).toLowerCase().includes(q))
     : (doc?.objects || []).filter(o => o.kind === 'actor');
+  const visibleProps = q
+    ? (doc?.objects || []).filter(o => o.kind === 'prop' && (o.name || o.id).toLowerCase().includes(q))
+    : (doc?.objects || []).filter(o => o.kind === 'prop');
   const visibleCameras = q
     ? (camMgrRef.current?.all() || []).filter(c => (c.name || c.id).toLowerCase().includes(q))
     : (camMgrRef.current?.all() || []);
@@ -884,6 +918,19 @@ export default function DirectorPage() {
             {leftTab === 'props' && (
               <div className="space-y-2">
                 <Button size="sm" variant="flat" onClick={() => setAssetModal({ type: 'prop' })}>+ 添加道具</Button>
+                <div className="pt-2 border-t border-[#2A2F3A]">
+                  <div className="text-xs text-[#9CA3AF] mb-1">已添加（{visibleProps.length}）</div>
+                  {visibleProps.length === 0 && <div className="text-xs text-[#6B7280]">还没有道具，点上面预设添加</div>}
+                  {visibleProps.map(o => (
+                    <div key={o.id} className={`flex items-center gap-1 rounded text-sm ${selectedType === 'prop' && selectedId === o.id ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'text-[#E5E7EB] hover:bg-[#1E222C]'}`}>
+                      <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ background: o.color || '#bdbdbd' }} />
+                      <button type="button" className="flex-1 text-left py-1.5 truncate"
+                        onClick={() => { setSelectedId(o.id); setSelectedType('prop'); selectObject(o.id, 'prop'); }}>{o.name}</button>
+                      <button type="button" className="text-[#EF4444] hover:text-[#FF6B6B] px-1 text-xs" title={'删除 ' + o.name}
+                        onClick={() => { if (window.confirm('删除道具「' + o.name + '」？')) deleteProp(o.id); }}>✕</button>
+                    </div>
+                  ))}
+                </div>
                 {PROP_GROUPS.map(group => (
                   <div key={group}>
                     <div className="text-xs text-[#9CA3AF] mt-2 mb-1">{PROP_GROUP_LABELS[group] || group}</div>
@@ -901,9 +948,14 @@ export default function DirectorPage() {
                 <Button size="sm" variant="flat" onClick={addCamera}>+ 添加相机</Button>
                 {visibleCameras.length === 0 && <div className="text-xs text-[#9CA3AF]">没有匹配的对象</div>}
                 {visibleCameras.map(cam => (
-                  <div key={cam.id} onClick={() => selectObject(cam.id, 'camera')}
-                    className={`p-2 rounded-lg cursor-pointer text-sm ${selectedId === cam.id ? 'bg-[#22D3EE]/20' : 'hover:bg-[#1E222C]'}`}>
-                    {cam.name || cam.id.slice(0, 8)}
+                  <div key={cam.id} className={`flex items-center gap-1 rounded-lg text-sm ${selectedId === cam.id && selectedType === 'camera' ? 'bg-[#22D3EE]/20' : 'hover:bg-[#1E222C]'}`}>
+                    <button type="button" className="flex-1 text-left p-2 truncate"
+                      onClick={() => selectObject(cam.id, 'camera')}>{cam.name || cam.id.slice(0, 8)}</button>
+                    <button type="button" className="text-[#EF4444] hover:text-[#FF6B6B] px-2 text-xs" title={'删除 ' + (cam.name || cam.id)}
+                      onClick={() => {
+                        const hasMoves = (doc?.camera_moves || []).some(m => m.camera_id === cam.id);
+                        if (window.confirm('删除机位「' + (cam.name || cam.id) + '」？' + (hasMoves ? '该机位上的运镜也会一起删除。' : ''))) deleteCamera(cam.id);
+                      }}>✕</button>
                   </div>
                 ))}
                 <div className="pt-2 border-t border-[#2A2F3A] space-y-1">

@@ -1224,14 +1224,17 @@ function ActorPanel({ actor, onChange, onDelete, onDuplicate }) {
           onChange={e => onChange('color', e.target.value)} className="h-8 w-12 p-0" />
       </div>
       <div>
-        <div className="text-xs text-[#9CA3AF] mb-1">姿态预设</div>
-        <Select selectedKey={preset} onSelectionChange={(k) => applyPreset(String(k))} size="sm" className="w-full">
-          <SelectItem key="custom" id="custom">自定义（在下方微调）</SelectItem>
+        <div className="flex items-center justify-between mb-1">
+          <div className="text-xs text-[#9CA3AF]">预设动作（22 种）</div>
+          <span className="text-[10px] text-[#6B7280]">{preset === 'custom' ? '自定义' : (POSE_LABELS[preset] || preset)}</span>
+        </div>
+        <div className="flex flex-wrap gap-1">
           {POSE_PRESET_IDS.map(p => (
-            <SelectItem key={p} id={p}>{POSE_LABELS[p] || p}</SelectItem>
+            <Chip key={p} variant="flat" size="sm" color={preset === p ? 'primary' : 'default'}
+              onClick={() => applyPreset(p)}>{POSE_LABELS[p] || p}</Chip>
           ))}
-        </Select>
-        <div className="text-xs text-[#9CA3AF] mt-1">动作：跳到不同帧选不同姿态，在下方「关键帧」区记录，播放时人物即有动作</div>
+        </div>
+        <div className="text-xs text-[#9CA3AF] mt-1">点击即套用动作；跳到不同帧选不同姿态，在下方「关键帧」区记录，播放时人物即有动作</div>
       </div>
       {POSE_GROUPS.map(g => (
         <div key={g.title} className="rounded-lg border border-[#2A2F3A]">

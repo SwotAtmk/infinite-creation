@@ -96,7 +96,7 @@ function normalizeDoc(doc, base) {
   out.output = {
     width: Number.isInteger(out.output?.width) && out.output.width > 0 ? Math.min(out.output.width, 4096) : 1920,
     height: Number.isInteger(out.output?.height) && out.output.height > 0 ? Math.min(out.output.height, 4096) : 1080,
-    background: /^#[0-9a-f]{6}$/i.test(out.output?.background || '') ? out.output.background : '#101418',
+    background: /^#[0-9a-f]{6}$/i.test(out.output?.background || '') ? out.output.background : '#F2F4F8',
     aspect_mode: ['auto', '16:9', '4:3', '1:1', '9:16'].includes(out.output?.aspect_mode) ? out.output.aspect_mode : 'auto',
   };
   out.id = uuid.test(out.id || '') ? out.id : crypto.randomUUID();

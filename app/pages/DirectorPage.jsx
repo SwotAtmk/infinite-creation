@@ -201,6 +201,12 @@ export default function DirectorPage() {
         const { defaultDocument } = await import('../../lib/director/schema.js');
         d = defaultDocument();
       }
+      // 白色皮肤适配：旧工程存的深色背景迁移到浅灰白；灯光收敛防水面过曝
+      if (d.output?.background && ['#101418', '#0f1115'].includes(String(d.output.background).toLowerCase())) {
+        d.output.background = '#F2F4F8';
+        if (d.lighting?.ambient_intensity >= 0.85) d.lighting.ambient_intensity = 0.55;
+        if (d.lighting?.key_intensity >= 1.6) d.lighting.key_intensity = 1.1;
+      }
       // 旧工程里角色都是默认灰（无法区分人物）：加载时按序分配区分色
       let actorIdx = 0;
       for (const o of d.objects || []) {
@@ -895,7 +901,7 @@ export default function DirectorPage() {
     : (camMgrRef.current?.all() || []);
 
   const loadingOverlay = loading
-    ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1115] text-default-400">加载导演台...</div>
+    ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-background text-default-400">加载导演台...</div>
     : null;
 
   const selectedActor = selectedType === 'actor' ? actorMgrRef.current?.get(selectedId) : null;
@@ -904,27 +910,27 @@ export default function DirectorPage() {
   const selectedMove = selectedType === 'move' ? (doc?.camera_moves || []).find(m => m.id === selectedMoveId) : null;
 
   return (
-    <div className="relative flex flex-col h-screen bg-[#0F1115] text-[#E5E7EB]">
+    <div className="relative flex flex-col h-screen bg-background text-foreground">
       {/* 顶栏 */}
-      <div className="flex items-center gap-3 px-4 py-2 bg-[#171A21] border-b border-[#2A2F3A] shrink-0">
+      <div className="flex items-center gap-3 px-4 py-2 bg-default-100 border-b border-default-200 shrink-0">
         <Button size="sm" variant="flat" onClick={() => { window.location.href = '/?mode=agent'; }}>← 返回</Button>
-        <span className="text-base font-semibold">3D 导演台</span>
+        <span className="text-base font-semibold whitespace-nowrap shrink-0">3D 导演台</span>
         {dirty && <span className="text-xs px-2 py-0.5 rounded-full bg-[#F59E0B]/20 text-[#F59E0B]">未保存修改</span>}
         <Button size="sm" variant="flat" isDisabled={undoStackRef.current.length === 0} onClick={undo} title="撤销 (Ctrl+Z)">↶ 上一步</Button>
         <Button size="sm" variant="flat" isDisabled={redoStackRef.current.length === 0} onClick={redo} title="重做 (Ctrl+Shift+Z)">↷ 下一步</Button>
         <Input defaultValue="未命名工程" onChange={e => { if (docRef.current) { docRef.current.title = e.target.value; markDirty(); } }}
-          className="h-8 w-48 bg-[#1E222C] border-[#2A2F3A] text-sm" />
+          className="h-8 w-48 bg-default-50 border-default-200 text-sm" />
         <Button size="sm" variant="flat" onClick={newProject}>新建</Button>
         <Button size="sm" variant="flat" onClick={saveProject}>保存</Button>
         <Button size="sm" variant={cameraPreview ? 'solid' : 'flat'} color={cameraPreview ? 'primary' : 'default'}
           onClick={toggleCameraPreview}>{cameraPreview ? '机位预览中' : '机位预览'}</Button>
         <div className="flex-1" />
-        <Select size="sm" className="w-32 bg-[#1E222C] border-[#2A2F3A]"
+        <Select size="sm" className="w-32 bg-default-50 border-default-200"
           selectedKey={sourceProjectId} onSelectionChange={k => onSourceProjectChange(selKey(k))}
           placeholder="来源项目" title="选择要导入分镜的 infinite 项目">
           {sourceProjects.map(pj => <SelectItem key={pj.id} id={pj.id}>{pj.name || pj.id}</SelectItem>)}
         </Select>
-        <Select size="sm" className="w-28 bg-[#1E222C] border-[#2A2F3A]"
+        <Select size="sm" className="w-28 bg-default-50 border-default-200"
           selectedKey={sourceChapter} onSelectionChange={k => setSourceChapter(selKey(k))}
           placeholder="全部章节" title="只导入某章的分镜（不选=全部）" isDisabled={!sourceChapters.length}>
           <SelectItem key="" id="">全部章节</SelectItem>
@@ -947,7 +953,7 @@ export default function DirectorPage() {
 
       <div className="flex flex-1 overflow-hidden">
         {/* 左侧资产栏 */}
-        <div className="w-56 bg-[#171A21] border-r border-[#2A2F3A] flex flex-col shrink-0">
+        <div className="w-56 bg-default-100 border-r border-default-200 flex flex-col shrink-0">
           <Tabs selectedKey={leftTab} onSelectionChange={(k) => setLeftTab(String(k))} size="sm" className="px-2 pt-2">
             <Tab key="actors" title="角色" />
             <Tab key="props" title="道具" />
@@ -955,7 +961,7 @@ export default function DirectorPage() {
             <Tab key="moves" title="运镜" />
           </Tabs>
           <div className="px-2 pb-2">
-            <Input placeholder="搜索对象" size="sm" className="w-full bg-[#1E222C] border-[#2A2F3A]"
+            <Input placeholder="搜索对象" size="sm" className="w-full bg-default-50 border-default-200"
               value={search} onChange={e => setSearch(e.target.value)} />
           </div>
           <div className="flex-1 overflow-y-auto p-2">
@@ -965,12 +971,12 @@ export default function DirectorPage() {
                 {ACTOR_GEOMETRIES.map(g => (
                   <Chip key={g} variant="flat" size="sm" onClick={() => addActor(g)}>{g === 'actor.male.v1' ? '男角色' : '女角色'}</Chip>
                 ))}
-                <div className="pt-2 border-t border-[#2A2F3A]">
-                  <div className="text-xs text-[#9CA3AF] mb-1">已添加（{visibleActors.length}）</div>
-                  {visibleActors.length === 0 && <div className="text-xs text-[#9CA3AF]">没有匹配的对象</div>}
+                <div className="pt-2 border-t border-default-200">
+                  <div className="text-xs text-default-500 mb-1">已添加（{visibleActors.length}）</div>
+                  {visibleActors.length === 0 && <div className="text-xs text-default-500">没有匹配的对象</div>}
                   {visibleActors.map(o => (
                     <div key={o.id}
-                      className={`flex items-center gap-1 rounded text-sm ${selectedType === 'actor' && selectedId === o.id ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'text-[#E5E7EB] hover:bg-[#1E222C]'}`}>
+                      className={`flex items-center gap-1 rounded text-sm ${selectedType === 'actor' && selectedId === o.id ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'text-foreground hover:bg-default-50'}`}>
                       <label className="relative w-4 h-4 shrink-0 cursor-pointer" title="点击改角色颜色"
                         onClick={e => e.stopPropagation()}>
                         <input type="color" value={o.color || '#bdbdbd'}
@@ -990,11 +996,11 @@ export default function DirectorPage() {
             {leftTab === 'props' && (
               <div className="space-y-2">
                 <Button size="sm" variant="flat" onClick={() => setAssetModal({ type: 'prop' })}>+ 添加道具</Button>
-                <div className="pt-2 border-t border-[#2A2F3A]">
-                  <div className="text-xs text-[#9CA3AF] mb-1">已添加（{visibleProps.length}）</div>
-                  {visibleProps.length === 0 && <div className="text-xs text-[#6B7280]">还没有道具，点上面预设添加</div>}
+                <div className="pt-2 border-t border-default-200">
+                  <div className="text-xs text-default-500 mb-1">已添加（{visibleProps.length}）</div>
+                  {visibleProps.length === 0 && <div className="text-xs text-default-400">还没有道具，点上面预设添加</div>}
                   {visibleProps.map(o => (
-                    <div key={o.id} className={`flex items-center gap-1 rounded text-sm ${selectedType === 'prop' && selectedId === o.id ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'text-[#E5E7EB] hover:bg-[#1E222C]'}`}>
+                    <div key={o.id} className={`flex items-center gap-1 rounded text-sm ${selectedType === 'prop' && selectedId === o.id ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'text-foreground hover:bg-default-50'}`}>
                       <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ background: o.color || '#bdbdbd' }} />
                       <button type="button" className="flex-1 text-left py-1.5 truncate"
                         onClick={() => { setSelectedId(o.id); setSelectedType('prop'); selectObject(o.id, 'prop'); }}>{o.name}</button>
@@ -1005,7 +1011,7 @@ export default function DirectorPage() {
                 </div>
                 {PROP_GROUPS.map(group => (
                   <div key={group}>
-                    <div className="text-xs text-[#9CA3AF] mt-2 mb-1">{PROP_GROUP_LABELS[group] || group}</div>
+                    <div className="text-xs text-default-500 mt-2 mb-1">{PROP_GROUP_LABELS[group] || group}</div>
                     <div className="flex flex-wrap gap-1">
                       {PROP_PRESETS.filter(p => p.group === group).map(p => (
                         <Chip key={p.name} variant="flat" size="sm" onClick={() => addProp(`prop.${p.name}.v1`)}>{PROP_LABELS[p.name] || p.name}</Chip>
@@ -1018,9 +1024,9 @@ export default function DirectorPage() {
             {leftTab === 'cameras' && (
               <div className="space-y-2">
                 <Button size="sm" variant="flat" onClick={addCamera}>+ 添加相机</Button>
-                {visibleCameras.length === 0 && <div className="text-xs text-[#9CA3AF]">没有匹配的对象</div>}
+                {visibleCameras.length === 0 && <div className="text-xs text-default-500">没有匹配的对象</div>}
                 {visibleCameras.map(cam => (
-                  <div key={cam.id} className={`flex items-center gap-1 rounded-lg text-sm ${selectedId === cam.id && selectedType === 'camera' ? 'bg-[#22D3EE]/20' : 'hover:bg-[#1E222C]'}`}>
+                  <div key={cam.id} className={`flex items-center gap-1 rounded-lg text-sm ${selectedId === cam.id && selectedType === 'camera' ? 'bg-[#22D3EE]/20' : 'hover:bg-default-50'}`}>
                     <button type="button" className="flex-1 text-left p-2 truncate"
                       onClick={() => selectObject(cam.id, 'camera')}>{cam.name || cam.id.slice(0, 8)}</button>
                     <button type="button" className="text-[#EF4444] hover:text-[#FF6B6B] px-2 text-xs" title={'删除 ' + (cam.name || cam.id)}
@@ -1030,8 +1036,8 @@ export default function DirectorPage() {
                       }}>✕</button>
                   </div>
                 ))}
-                <div className="pt-2 border-t border-[#2A2F3A] space-y-1">
-                  <div className="text-xs text-[#9CA3AF]">机位预设{selectedType === 'camera' ? '（应用到当前机位）' : '（先选中机位）'}</div>
+                <div className="pt-2 border-t border-default-200 space-y-1">
+                  <div className="text-xs text-default-500">机位预设{selectedType === 'camera' ? '（应用到当前机位）' : '（先选中机位）'}</div>
                   <div className="flex flex-wrap gap-1">
                     {CAMERA_PRESETS.map(p => (
                       <Chip key={p} variant="flat" size="sm"
@@ -1054,20 +1060,20 @@ export default function DirectorPage() {
             )}
             {leftTab === 'moves' && (
               <div className="space-y-2">
-                <div className="text-xs text-[#9CA3AF]">选择相机后添加运镜</div>
-                {visibleCameras.length === 0 && <div className="text-xs text-[#9CA3AF]">没有匹配的对象</div>}
+                <div className="text-xs text-default-500">选择相机后添加运镜</div>
+                {visibleCameras.length === 0 && <div className="text-xs text-default-500">没有匹配的对象</div>}
                 {visibleCameras.map(cam => (
                   <div key={cam.id} onClick={() => selectObject(cam.id, 'camera')}
-                    className={`text-sm p-2 rounded-lg cursor-pointer ${selectedId === cam.id && selectedType === 'camera' ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'bg-[#1E222C] hover:bg-[#2A2F3A]'}`}>
+                    className={`text-sm p-2 rounded-lg cursor-pointer ${selectedId === cam.id && selectedType === 'camera' ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'bg-default-50 hover:bg-default-200'}`}>
                     {cam.name || cam.id.slice(0, 8)}
                   </div>
                 ))}
                 {selectedId && selectedType === 'camera' && (
                   <div className="space-y-1">
-                    <div className="text-xs text-[#9CA3AF] mt-2">添加运镜到当前相机（起点＝当前帧）</div>
+                    <div className="text-xs text-default-500 mt-2">添加运镜到当前相机（起点＝当前帧）</div>
                     {MOVE_GROUPS.map(group => (
                       <div key={group}>
-                        <div className="text-xs text-[#9CA3AF]">{MOVE_GROUP_LABELS[group] || group}</div>
+                        <div className="text-xs text-default-500">{MOVE_GROUP_LABELS[group] || group}</div>
                         <div className="flex flex-wrap gap-1">
                           {MOVE_PRESETS.filter(m => m.group === group).map(m => (
                             <Chip key={m.id} variant="flat" size="sm"
@@ -1078,10 +1084,10 @@ export default function DirectorPage() {
                         </div>
                       </div>
                     ))}
-                    <div className="pt-2 border-t border-[#2A2F3A]">
-                      <div className="text-xs text-[#9CA3AF] mb-1">已添加运镜</div>
+                    <div className="pt-2 border-t border-default-200">
+                      <div className="text-xs text-default-500 mb-1">已添加运镜</div>
                       {(doc?.camera_moves || []).filter(mv => mv.camera_id === selectedId).length === 0 && (
-                        <div className="text-xs text-[#6B7280]">暂无</div>
+                        <div className="text-xs text-default-400">暂无</div>
                       )}
                       {(doc?.camera_moves || []).filter(mv => mv.camera_id === selectedId).map(mv => (
                         <div key={mv.id} className="flex items-center gap-1 text-xs px-1 py-0.5">
@@ -1093,8 +1099,8 @@ export default function DirectorPage() {
                   </div>
                 )}
                 {/* 切镜（多镜头切换） */}
-                <div className="pt-2 border-t border-[#2A2F3A] space-y-1">
-                  <div className="text-xs text-[#9CA3AF]">切镜（多镜头切换）</div>
+                <div className="pt-2 border-t border-default-200 space-y-1">
+                  <div className="text-xs text-default-500">切镜（多镜头切换）</div>
                   <Button size="sm" variant="flat" className="w-full" onClick={addCut}>＋ 在第 {currentFrame} 帧添加切镜</Button>
                   {(doc?.camera_cuts || []).map(c => (
                     <div key={c.id} className="flex items-center gap-1 text-xs px-1">
@@ -1118,8 +1124,8 @@ export default function DirectorPage() {
               <Button size="sm" variant="flat" onClick={openShotRefs}>分镜帧</Button>
             </div>
             {showPaths && (doc?.motion_paths || []).length > 0 && (
-              <div className="absolute top-12 left-2 rounded-lg bg-[#171A21]/90 border border-[#2A2F3A] p-2 space-y-1 max-w-56">
-                <div className="text-[10px] text-[#9CA3AF]">运动路径（{doc.motion_paths.length}）</div>
+              <div className="absolute top-12 left-2 rounded-lg bg-default-100/90 border border-default-200 p-2 space-y-1 max-w-56">
+                <div className="text-[10px] text-default-500">运动路径（{doc.motion_paths.length}）</div>
                 {doc.motion_paths.map(p => (
                   <div key={p.id} className="flex items-center gap-1 text-[11px]">
                     <span className="flex-1 truncate">{p.kind} · {(doc.objects || []).find(o => o.id === p.target_id)?.name || '对象'} · {p.start_frame}-{p.end_frame}帧</span>
@@ -1131,21 +1137,21 @@ export default function DirectorPage() {
           </div>
 
           {/* 底部时间轴：切镜轨 + 每个机位一行运镜轨（对齐 reveric 标杆） */}
-          <div className="h-40 bg-[#171A21] border-t border-[#2A2F3A] p-2 shrink-0 overflow-y-auto">
+          <div className="h-40 bg-default-100 border-t border-default-200 p-2 shrink-0 overflow-y-auto">
             <div className="flex items-center gap-2 mb-2">
               <Button size="sm" variant="flat" onClick={togglePlay}>{playing ? '暂停' : '播放'}</Button>
-              <span className="text-sm text-[#9CA3AF]">帧 {currentFrame} / {doc?.duration_frames || 96}</span>
+              <span className="text-sm text-default-500">帧 {currentFrame} / {doc?.duration_frames || 96}</span>
               <input type="range" min={0} max={doc?.duration_frames || 96} value={currentFrame}
                 onChange={e => onFrameChange(parseInt(e.target.value))}
                 className="flex-1 accent-[#22D3EE]" />
             </div>
-            <div className="relative bg-[#0F1115] rounded-lg overflow-hidden" style={{ minHeight: 96 }}>
+            <div className="relative bg-background rounded-lg overflow-hidden" style={{ minHeight: 96 }}>
               {/* 帧刻度（背景） */}
               {Array.from({ length: (doc?.duration_frames || 96) + 1 }, (_, i) => i % 12 === 0 ? (
-                <div key={i} className="absolute top-0 bottom-0 border-l border-[#2A2F3A] text-[10px] text-[#9CA3AF] pl-1 z-0">{i}</div>
+                <div key={i} className="absolute top-0 bottom-0 border-l border-default-200 text-[10px] text-default-500 pl-1 z-0">{i}</div>
               ) : null)}
               {/* 切镜轨 */}
-              <div className="relative h-5 border-b border-[#2A2F3A] z-10">
+              <div className="relative h-5 border-b border-default-200 z-10">
                 <span className="absolute left-1 top-0 text-[10px] text-[#EF4444] z-20">切镜</span>
                 {(doc?.camera_cuts || []).map((cut, i) => (
                   <div key={i} className="absolute top-0 bottom-0 w-0.5 bg-[#EF4444]" style={{ left: `${(cut.frame / (doc?.duration_frames || 96)) * 100}%` }} />
@@ -1153,14 +1159,14 @@ export default function DirectorPage() {
               </div>
               {/* 运镜轨：每个机位一行 */}
               {(doc?.cameras || []).map(cam => (
-                <div key={cam.id} className="relative h-5 border-b border-[#1E222C] z-10">
-                  <span className="absolute left-1 top-0 text-[10px] text-[#9CA3AF] z-20">{cam.name || cam.id.slice(0, 6)}</span>
+                <div key={cam.id} className="relative h-5 border-b border-default-50 z-10">
+                  <span className="absolute left-1 top-0 text-[10px] text-default-500 z-20">{cam.name || cam.id.slice(0, 6)}</span>
                   {(doc?.camera_moves || []).filter(mv => mv.camera_id === cam.id).map(mv => (
                     <button key={mv.id} type="button"
                       title={`${MOVE_LABELS[mv.kind] || mv.kind} · ${mv.start_frame}-${mv.end_frame}帧（点击编辑）`}
                       onClick={() => { setSelectedMoveId(mv.id); setSelectedType('move'); syncFrame(mv.start_frame); }}
                       className={'absolute top-0.5 bottom-0.5 rounded text-[10px] truncate px-1 ' +
-                        (selectedMoveId === mv.id ? 'bg-[#22D3EE] text-[#0F1115]' : 'bg-[#22D3EE]/40 text-[#22D3EE] hover:bg-[#22D3EE]/60')}
+                        (selectedMoveId === mv.id ? 'bg-[#22D3EE] text-background' : 'bg-[#22D3EE]/40 text-[#22D3EE] hover:bg-[#22D3EE]/60')}
                       style={{ left: `${(mv.start_frame / (doc?.duration_frames || 96)) * 100}%`,
                         width: `${Math.max(1.5, ((mv.end_frame - mv.start_frame) / (doc?.duration_frames || 96)) * 100)}%` }}>
                       {MOVE_LABELS[mv.kind] || mv.kind}
@@ -1176,7 +1182,7 @@ export default function DirectorPage() {
         </div>
 
         {/* 右侧属性面板 */}
-        <div className="w-64 bg-[#171A21] border-l border-[#2A2F3A] p-3 overflow-y-auto shrink-0">
+        <div className="w-64 bg-default-100 border-l border-default-200 p-3 overflow-y-auto shrink-0">
           {selectedType === 'actor' && selectedActor && (
             <>
               <ActorPanel actor={selectedActor} onChange={(prop, val) => {
@@ -1269,11 +1275,11 @@ export default function DirectorPage() {
           <ModalHeader>布景历史</ModalHeader>
           <ModalBody>
             {(doc?.history || []).length === 0 ? (
-              <div className="text-sm text-[#9CA3AF]">保存后会在这里记一版</div>
+              <div className="text-sm text-default-500">保存后会在这里记一版</div>
             ) : (
               <div className="space-y-2 max-h-72 overflow-y-auto">
                 {[...(doc?.history || [])].reverse().map(h => (
-                  <div key={h.revision} className="flex items-center gap-2 rounded-lg bg-[#1E222C] p-2">
+                  <div key={h.revision} className="flex items-center gap-2 rounded-lg bg-default-50 p-2">
                     <span className="text-sm flex-1">第 {h.revision} 版 · {new Date(h.savedAt).toLocaleString('zh-CN')}</span>
                     <Button size="sm" variant="flat" onClick={() => { restoreHistory(h); setHistoryOpen(false); }}>恢复</Button>
                   </div>
@@ -1291,13 +1297,13 @@ export default function DirectorPage() {
           <ModalHeader>导出版本</ModalHeader>
           <ModalBody>
             {(doc?.exports || []).length === 0 ? (
-              <div className="text-sm text-[#9CA3AF]">{'导出预演或静帧后会按 v{n} 编号记录在这里'}</div>
+              <div className="text-sm text-default-500">{'导出预演或静帧后会按 v{n} 编号记录在这里'}</div>
             ) : (
               <div className="space-y-2 max-h-72 overflow-y-auto">
                 {(doc?.exports || []).slice().reverse().map((e, i) => (
-                  <div key={i} className="flex items-center gap-2 rounded-lg bg-[#1E222C] p-2">
+                  <div key={i} className="flex items-center gap-2 rounded-lg bg-default-50 p-2">
                     <span className="text-sm flex-1">{e.name}{e.kind === 'still' ? `（第 ${e.frame} 帧）` : ''}</span>
-                    <span className="text-xs text-[#9CA3AF]">{new Date(e.savedAt).toLocaleString('zh-CN')}</span>
+                    <span className="text-xs text-default-500">{new Date(e.savedAt).toLocaleString('zh-CN')}</span>
                   </div>
                 ))}
               </div>
@@ -1322,7 +1328,7 @@ export default function DirectorPage() {
               <div className="space-y-2 max-h-60 overflow-y-auto">
                 {PROP_GROUPS.map(group => (
                   <div key={group}>
-                    <div className="text-xs text-[#9CA3AF] mb-1">{PROP_GROUP_LABELS[group] || group}</div>
+                    <div className="text-xs text-default-500 mb-1">{PROP_GROUP_LABELS[group] || group}</div>
                     <div className="flex flex-wrap gap-1">
                       {PROP_PRESETS.filter(p => p.group === group).map(p => (
                         <Chip key={p.name} variant="flat" onClick={() => addProp(`prop.${p.name}.v1`)}>{PROP_LABELS[p.name] || p.name}</Chip>
@@ -1352,13 +1358,13 @@ export default function DirectorPage() {
         <ModalContent>
           <ModalHeader>分镜参考帧（{shotRefs.length}）</ModalHeader>
           <ModalBody>
-            <div className="text-xs text-[#9CA3AF] mb-2">每个切镜对应一帧，供静帧导出 / 预演抽帧使用</div>
+            <div className="text-xs text-default-500 mb-2">每个切镜对应一帧，供静帧导出 / 预演抽帧使用</div>
             {shotRefs.length === 0 ? (
-              <div className="text-sm text-[#9CA3AF]">暂无切镜，单镜工程以默认机位第 0 帧为参考</div>
+              <div className="text-sm text-default-500">暂无切镜，单镜工程以默认机位第 0 帧为参考</div>
             ) : (
               <div className="space-y-1 max-h-72 overflow-y-auto">
                 {shotRefs.map(r => (
-                  <div key={r.seq} className="flex items-center gap-2 rounded-lg bg-[#1E222C] p-2 text-sm">
+                  <div key={r.seq} className="flex items-center gap-2 rounded-lg bg-default-50 p-2 text-sm">
                     <span className="w-6 text-[#22D3EE]">#{r.seq}</span>
                     <span className="flex-1">第 {r.frame} 帧 · {r.camera_name}</span>
                     <button type="button" className="text-xs text-[#22D3EE] hover:underline"
@@ -1374,34 +1380,34 @@ export default function DirectorPage() {
 
       {/* AI 助手浮动面板：一句话生成/修改场景 */}
       {aiChatOpen && (
-        <div className="absolute top-12 right-3 z-40 w-96 max-h-[70vh] flex flex-col rounded-xl border border-[#3A3050] bg-[#1A1723]/97 shadow-2xl">
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-[#2A2F3A]">
+        <div className="absolute top-12 right-3 z-40 w-96 max-h-[70vh] flex flex-col rounded-xl border border-default-300 bg-default-100/97 shadow-2xl">
+          <div className="flex items-center gap-2 px-3 py-2 border-b border-default-200">
             <span className="text-sm font-semibold text-[#C4B5FD]">AI 导演助手</span>
-            <span className="text-[10px] text-[#9CA3AF] flex-1">一句话生成/修改场景</span>
-            <button type="button" className="text-[#9CA3AF] hover:text-white" onClick={() => setAiChatOpen(false)}>✕</button>
+            <span className="text-[10px] text-default-500 flex-1">一句话生成/修改场景</span>
+            <button type="button" className="text-default-500 hover:text-foreground" onClick={() => setAiChatOpen(false)}>✕</button>
           </div>
           <div className="flex-1 overflow-y-auto p-3 space-y-2 min-h-24">
             {aiMessages.length === 0 ? (
               <div className="space-y-2">
-                <div className="text-xs text-[#9CA3AF]">试试这样说：</div>
+                <div className="text-xs text-default-500">试试这样说：</div>
                 {['一个古风庭院，两个角色对峙，主机位正面中景', '加一把剑在主角色旁边', '给机位加一个环绕运镜'].map(s => (
                   <button key={s} type="button" onClick={() => sendAiMessage(s)}
-                    className="w-full text-left text-xs rounded-lg bg-[#2A2F3A] hover:bg-[#3A3F4A] px-2 py-1.5 text-[#E5E7EB]">「{s}」</button>
+                    className="w-full text-left text-xs rounded-lg bg-default-200 hover:bg-default-200 px-2 py-1.5 text-foreground">「{s}」</button>
                 ))}
               </div>
             ) : aiMessages.map((m, i) => (
               <div key={i} className={'text-xs rounded-lg px-2 py-1.5 whitespace-pre-wrap ' +
-                (m.role === 'user' ? 'bg-[#22D3EE]/20 text-[#22D3EE] ml-6' : 'bg-[#2A2F3A] text-[#E5E7EB] mr-6')}>
+                (m.role === 'user' ? 'bg-[#22D3EE]/20 text-[#22D3EE] ml-6' : 'bg-default-200 text-foreground mr-6')}>
                 {m.content}
               </div>
             ))}
-            {aiBusy && <div className="text-xs text-[#9CA3AF]">AI 正在生成场景…</div>}
+            {aiBusy && <div className="text-xs text-default-500">AI 正在生成场景…</div>}
           </div>
-          <div className="p-2 border-t border-[#2A2F3A] flex gap-2">
+          <div className="p-2 border-t border-default-200 flex gap-2">
             <input value={aiInput} onChange={e => setAiInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAiMessage(aiInput); } }}
               placeholder="描述场景或修改要求…" disabled={aiBusy}
-              className="flex-1 bg-[#1E222C] border border-[#2A2F3A] rounded-lg px-2 py-1.5 text-xs text-[#E5E7EB] outline-none focus:border-[#A78BFA]" />
+              className="flex-1 bg-default-50 border border-default-200 rounded-lg px-2 py-1.5 text-xs text-foreground outline-none focus:border-[#A78BFA]" />
             <Button size="sm" color="primary" isLoading={aiBusy} onPress={() => sendAiMessage(aiInput)}>发送</Button>
           </div>
         </div>
@@ -1417,7 +1423,7 @@ function ScenePanel({ doc, onLighting, onAspect, onSwapOrientation }) {
   return (
     <div className="space-y-5">
       <div>
-        <div className="text-xs text-[#9CA3AF] mb-2">灯光</div>
+        <div className="text-xs text-default-500 mb-2">灯光</div>
         <div className="space-y-3">
           <div>
             <div className="flex justify-between text-xs mb-1"><span>环境光强度</span><span className="text-[#22D3EE]">{(Number(l.ambient_intensity) || 0).toFixed(2)}</span></div>
@@ -1431,7 +1437,7 @@ function ScenePanel({ doc, onLighting, onAspect, onSwapOrientation }) {
             <div className="text-xs mb-1">主光方向</div>
             <div className="flex gap-1">
               {['x', 'y', 'z'].map((axis, i) => (
-                <Input key={axis} type="number" size="sm" className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs"
+                <Input key={axis} type="number" size="sm" className="w-full bg-default-50 border-default-200 text-xs"
                   defaultValue={l.key_direction?.[i] ?? 0}
                   onChange={e => { const dir = [...(l.key_direction || [0, 0, 0])]; dir[i] = Number(e.target.value) || 0; onLighting({ key_direction: dir }); }} />
               ))}
@@ -1440,8 +1446,8 @@ function ScenePanel({ doc, onLighting, onAspect, onSwapOrientation }) {
         </div>
       </div>
       <div>
-        <div className="text-xs text-[#9CA3AF] mb-2">画幅</div>
-        <Select selectedKey={doc.output.aspect_mode} onSelectionChange={k => onAspect(String(k))} size="sm" className="w-full bg-[#1E222C]">
+        <div className="text-xs text-default-500 mb-2">画幅</div>
+        <Select selectedKey={doc.output.aspect_mode} onSelectionChange={k => onAspect(String(k))} size="sm" className="w-full bg-default-50">
           {['auto', '16:9', '4:3', '1:1', '9:16'].map(k => (
             <SelectItem key={k}>{k === 'auto' ? '自适应' : k}</SelectItem>
           ))}
@@ -1450,7 +1456,7 @@ function ScenePanel({ doc, onLighting, onAspect, onSwapOrientation }) {
           <Button size="sm" variant="flat" className="flex-1" onClick={() => onSwapOrientation('landscape')}>横屏</Button>
           <Button size="sm" variant="flat" className="flex-1" onClick={() => onSwapOrientation('portrait')}>竖屏</Button>
         </div>
-        <div className="text-xs text-[#9CA3AF] mt-2">{doc.output.width} × {doc.output.height}</div>
+        <div className="text-xs text-default-500 mt-2">{doc.output.width} × {doc.output.height}</div>
       </div>
     </div>
   );
@@ -1462,16 +1468,16 @@ function KeyframeSection({ targetId, doc, currentFrame, recordProperty, recordLa
   console.log('[kf] section', { targetId, total: (doc?.tracks || []).length, matched: tracks.length });
   const duration = doc?.duration_frames || 96;
   return (
-    <div className="rounded-lg border border-[#2A2F3A] p-2 space-y-2">
-      <div className="text-xs text-[#9CA3AF]">关键帧</div>
+    <div className="rounded-lg border border-default-200 p-2 space-y-2">
+      <div className="text-xs text-default-500">关键帧</div>
       <Button size="sm" variant="flat" className="w-full text-[#22D3EE]" onClick={() => onRecord(recordProperty)}>
         ＋ 记录关键帧（{recordLabel}）
       </Button>
       {tracks.length === 0 && (
-        <div className="text-xs text-[#9CA3AF]">暂无轨道。跳到不同帧记录不同值，播放时即插值出动画</div>
+        <div className="text-xs text-default-500">暂无轨道。跳到不同帧记录不同值，播放时即插值出动画</div>
       )}
       {tracks.map(t => (
-        <div key={t.id} className="rounded-lg bg-[#1E222C] p-2 space-y-1.5">
+        <div key={t.id} className="rounded-lg bg-default-50 p-2 space-y-1.5">
           <div className="flex items-center gap-1">
             <span className="text-xs flex-1 truncate">{t.property}</span>
             <Select selectedKey={t.keys[0]?.easing || 'linear'} onSelectionChange={k => onSetEasing(targetId, t.property, String(k))} size="xs" className="h-6 w-20">
@@ -1520,20 +1526,20 @@ function ActorPanel({ actor, onChange, onBeforeChange, onDelete, onDuplicate }) 
       <div className="flex items-center gap-2">
         <Input defaultValue={def.name} size="sm"
           onChange={e => { def.name = e.target.value; }}
-          className="flex-1 bg-[#1E222C] border-[#2A2F3A] text-sm" />
+          className="flex-1 bg-default-50 border-default-200 text-sm" />
       </div>
       <Vec3Row label="位置" value={actor.model.position} onChange={v => onChange('position', v)} />
       <QuatRow label="旋转" value={actor.model.quaternion} onChange={v => onChange('rotation', v)} />
       <Vec3Row label="缩放" value={actor.model.scale} onChange={v => onChange('scale', v)} />
       <div>
-        <div className="text-xs text-[#9CA3AF] mb-1">颜色</div>
+        <div className="text-xs text-default-500 mb-1">颜色</div>
         <Input type="color" defaultValue={def.color || '#bdbdbd'}
           onChange={e => onChange('color', e.target.value)} className="h-8 w-12 p-0" />
       </div>
       <div>
         <div className="flex items-center justify-between mb-1">
-          <div className="text-xs text-[#9CA3AF]">预设动作（22 种）</div>
-          <span className="text-[10px] text-[#6B7280]">{preset === 'custom' ? '自定义' : (POSE_LABELS[preset] || preset)}</span>
+          <div className="text-xs text-default-500">预设动作（22 种）</div>
+          <span className="text-[10px] text-default-400">{preset === 'custom' ? '自定义' : (POSE_LABELS[preset] || preset)}</span>
         </div>
         <div className="flex flex-wrap gap-1">
           {POSE_PRESET_IDS.map(p => (
@@ -1541,11 +1547,11 @@ function ActorPanel({ actor, onChange, onBeforeChange, onDelete, onDuplicate }) 
               onClick={() => applyPreset(p)}>{POSE_LABELS[p] || p}</Chip>
           ))}
         </div>
-        <div className="text-xs text-[#9CA3AF] mt-1">点击即套用动作；跳到不同帧选不同姿态，在下方「关键帧」区记录，播放时人物即有动作</div>
+        <div className="text-xs text-default-500 mt-1">点击即套用动作；跳到不同帧选不同姿态，在下方「关键帧」区记录，播放时人物即有动作</div>
       </div>
       {POSE_GROUPS.map(g => (
-        <div key={g.title} className="rounded-lg border border-[#2A2F3A]">
-          <button type="button" className="flex w-full items-center justify-between px-2 py-1.5 text-xs text-[#9CA3AF] hover:bg-[#1E222C]"
+        <div key={g.title} className="rounded-lg border border-default-200">
+          <button type="button" className="flex w-full items-center justify-between px-2 py-1.5 text-xs text-default-500 hover:bg-default-50"
             onClick={() => toggleGroup(g.title)}>
             <span>{g.title}</span><span>{collapsed[g.title] ? '▸' : '▾'}</span>
           </button>
@@ -1576,7 +1582,7 @@ function PropPanel({ prop, onChange, onDelete }) {
       <QuatRow label="旋转" value={prop.model.quaternion} onChange={v => onChange('rotation', v)} />
       <Vec3Row label="缩放" value={prop.model.scale} onChange={v => onChange('scale', v)} />
       <div>
-        <div className="text-xs text-[#9CA3AF] mb-1">颜色</div>
+        <div className="text-xs text-default-500 mb-1">颜色</div>
         <Input type="color" defaultValue={prop.def.color || '#bdbdbd'}
           onChange={e => onChange('color', e.target.value)} className="h-8 w-12 p-0" />
       </div>
@@ -1597,7 +1603,7 @@ function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset 
     <div className="space-y-3">
       <div className="text-sm font-semibold">{camera.name || '相机'}</div>
       <div>
-        <div className="text-xs text-[#9CA3AF] mb-1">机位预设（以第一个角色为主体）</div>
+        <div className="text-xs text-default-500 mb-1">机位预设（以第一个角色为主体）</div>
         <div className="flex flex-wrap gap-1">
           {CAMERA_PRESETS.map(p => (
             <Chip key={p} variant="flat" size="sm" onClick={() => onPreset(p)}>{CAMERA_PRESET_LABELS[p] || p}</Chip>
@@ -1613,7 +1619,7 @@ function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset 
       ) : (
         <>
           <div>
-            <div className="text-xs text-[#9CA3AF] mb-1">注视目标</div>
+            <div className="text-xs text-default-500 mb-1">注视目标</div>
             <Select selectedKey={t.mode} onSelectionChange={k => onTargetChange({ mode: String(k) })} size="sm" className="w-full">
               <SelectItem key="point" id="point">空间点</SelectItem>
               <SelectItem key="object" id="object">对象</SelectItem>
@@ -1626,7 +1632,7 @@ function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset 
           {(t.mode === 'object' || t.mode === 'bone') && (
             <>
               <div>
-                <div className="text-xs text-[#9CA3AF] mb-1">目标对象</div>
+                <div className="text-xs text-default-500 mb-1">目标对象</div>
                 <Select selectedKey={t.target_id || ''} onSelectionChange={k => onTargetChange({ target_id: String(k) })} size="sm" className="w-full">
                   {objects.map(o => <SelectItem key={o.id} id={o.id}>{o.name || o.id}</SelectItem>)}
                 </Select>
@@ -1634,9 +1640,9 @@ function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset 
               </div>
               {t.mode === 'bone' && (
                 <div>
-                  <div className="text-xs text-[#9CA3AF] mb-1">骨骼名</div>
+                  <div className="text-xs text-default-500 mb-1">骨骼名</div>
                   <Input defaultValue={t.bone || ''} size="sm" placeholder="如 head / right_hand"
-                    onChange={e => onTargetChange({ bone: e.target.value })} className="bg-[#1E222C] border-[#2A2F3A]" />
+                    onChange={e => onTargetChange({ bone: e.target.value })} className="bg-default-50 border-default-200" />
                 </div>
               )}
             </>
@@ -1656,30 +1662,30 @@ function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset 
         onChange={v => { camera.roll = v; onChange('roll', v); }} />
       <div className="flex gap-2">
         <div className="flex-1">
-          <div className="text-xs text-[#9CA3AF] mb-1">旁轴 X</div>
+          <div className="text-xs text-default-500 mb-1">旁轴 X</div>
           <Input type="number" step="0.01" size="sm" defaultValue={camera.shift_x || 0}
             onChange={e => { camera.shift_x = parseFloat(e.target.value) || 0; onChange('shift_x', camera.shift_x); }}
-            className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs" />
+            className="w-full bg-default-50 border-default-200 text-xs" />
         </div>
         <div className="flex-1">
-          <div className="text-xs text-[#9CA3AF] mb-1">旁轴 Y</div>
+          <div className="text-xs text-default-500 mb-1">旁轴 Y</div>
           <Input type="number" step="0.01" size="sm" defaultValue={camera.shift_y || 0}
             onChange={e => { camera.shift_y = parseFloat(e.target.value) || 0; onChange('shift_y', camera.shift_y); }}
-            className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs" />
+            className="w-full bg-default-50 border-default-200 text-xs" />
         </div>
       </div>
       <div className="flex gap-2">
         <div className="flex-1">
-          <div className="text-xs text-[#9CA3AF] mb-1">近裁剪</div>
+          <div className="text-xs text-default-500 mb-1">近裁剪</div>
           <Input type="number" step="0.01" size="sm" defaultValue={camera.near ?? 0.1}
             onChange={e => { camera.near = parseFloat(e.target.value) || 0.1; onChange('near', camera.near); }}
-            className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs" />
+            className="w-full bg-default-50 border-default-200 text-xs" />
         </div>
         <div className="flex-1">
-          <div className="text-xs text-[#9CA3AF] mb-1">远裁剪</div>
+          <div className="text-xs text-default-500 mb-1">远裁剪</div>
           <Input type="number" step="1" size="sm" defaultValue={camera.far ?? 100}
             onChange={e => { camera.far = parseFloat(e.target.value) || 100; onChange('far', camera.far); }}
-            className="w-full bg-[#1E222C] border-[#2A2F3A] text-xs" />
+            className="w-full bg-default-50 border-default-200 text-xs" />
         </div>
       </div>
     </div>
@@ -1694,41 +1700,41 @@ function MovePanel({ move, camera, objects, duration, onChange, onDelete }) {
   return (
     <div className="space-y-3">
       <div className="text-sm font-semibold">{MOVE_LABELS[move.kind] || move.kind}</div>
-      <div className="text-xs text-[#9CA3AF]">
+      <div className="text-xs text-default-500">
         关联机位：{camera?.name || '未找到机位'} · {move.start_frame}–{move.end_frame} 帧
       </div>
       <div className="flex gap-2">
         <div className="flex-1">
-          <div className="text-xs text-[#9CA3AF] mb-1">起始帧</div>
+          <div className="text-xs text-default-500 mb-1">起始帧</div>
           <Input type="number" size="sm" defaultValue={move.start_frame}
-            onChange={e => onChange({ start_frame: parseInt(e.target.value) || 0 })} className="bg-[#1E222C] border-[#2A2F3A] text-xs" />
+            onChange={e => onChange({ start_frame: parseInt(e.target.value) || 0 })} className="bg-default-50 border-default-200 text-xs" />
         </div>
         <div className="flex-1">
-          <div className="text-xs text-[#9CA3AF] mb-1">结束帧（≤{duration}）</div>
+          <div className="text-xs text-default-500 mb-1">结束帧（≤{duration}）</div>
           <Input type="number" size="sm" defaultValue={move.end_frame}
-            onChange={e => onChange({ end_frame: parseInt(e.target.value) || move.start_frame + 1 })} className="bg-[#1E222C] border-[#2A2F3A] text-xs" />
+            onChange={e => onChange({ end_frame: parseInt(e.target.value) || move.start_frame + 1 })} className="bg-default-50 border-default-200 text-xs" />
         </div>
       </div>
       {needsTarget && (
         <div>
-          <div className="text-xs text-[#9CA3AF] mb-1">跟随目标对象</div>
+          <div className="text-xs text-default-500 mb-1">跟随目标对象</div>
           <Select selectedKey={move.target_id || ''} onSelectionChange={k => onChange({ target_id: String(k) })} size="sm" className="w-full">
             {objects.map(o => <SelectItem key={o.id} id={o.id}>{o.name || o.id}</SelectItem>)}
           </Select>
         </div>
       )}
       <div>
-        <div className="text-xs text-[#9CA3AF] mb-1">参数方向 [x, y, z]</div>
+        <div className="text-xs text-default-500 mb-1">参数方向 [x, y, z]</div>
         <div className="flex gap-1">
           {[0, 1, 2].map(i => (
             <Input key={i} type="number" step="0.1" size="sm" defaultValue={dir[i]}
               onChange={e => { const a = [...dir]; a[i] = parseFloat(e.target.value) || 0; onChange({ direction: a }); }}
-              className="w-20 bg-[#1E222C] border-[#2A2F3A] text-sm text-center" />
+              className="w-20 bg-default-50 border-default-200 text-sm text-center" />
           ))}
         </div>
-        <div className="text-[10px] text-[#6B7280] mt-1">运镜运动的空间方向；留默认即沿镜头轴向</div>
+        <div className="text-[10px] text-default-400 mt-1">运镜运动的空间方向；留默认即沿镜头轴向</div>
       </div>
-      <div className="rounded-lg border border-[#2A2F3A] p-2 space-y-1">
+      <div className="rounded-lg border border-default-200 p-2 space-y-1">
         <div className="text-xs text-[#22D3EE] mb-1">关联机位参数</div>
         <ParamRow label="位置" value={(camera?.position || []).map(v => Number(v).toFixed(2)).join(', ') || '—'} />
         <ParamRow label="焦距" value={(camera?.focal_length_mm || '—') + ' mm'} />
@@ -1744,7 +1750,7 @@ function MovePanel({ move, camera, objects, duration, onChange, onDelete }) {
   );
 }
 function ParamRow({ label, value }) {
-  return <div className="flex justify-between text-[11px]"><span className="text-[#9CA3AF]">{label}</span><span className="text-[#E5E7EB]">{value}</span></div>;
+  return <div className="flex justify-between text-[11px]"><span className="text-default-500">{label}</span><span className="text-foreground">{value}</span></div>;
 }
 
 // 通用组件
@@ -1762,12 +1768,12 @@ function Vec3Row({ label, value, onChange }) {
   const arr = asArray(value, 3, [0, 0, 0]);
   return (
     <div>
-      <div className="text-xs text-[#9CA3AF] mb-1">{label}</div>
+      <div className="text-xs text-default-500 mb-1">{label}</div>
       <div className="flex gap-1">
         {[0, 1, 2].map(i => (
           <Input key={i} type="number" step="0.1" value={Number(arr[i] || 0).toFixed(2)}
             onChange={e => { const v = [...arr]; v[i] = parseFloat(e.target.value) || 0; onChange(v); }}
-            className="h-8 w-16 bg-[#1E222C] border-[#2A2F3A] text-sm text-center" />
+            className="h-8 w-16 bg-default-50 border-default-200 text-sm text-center" />
         ))}
       </div>
     </div>
@@ -1778,12 +1784,12 @@ function QuatRow({ label, value, onChange }) {
   const arr = asArray(value, 4, [0, 0, 0, 1]);
   return (
     <div>
-      <div className="text-xs text-[#9CA3AF] mb-1">{label}</div>
+      <div className="text-xs text-default-500 mb-1">{label}</div>
       <div className="flex gap-1">
         {[0, 1, 2, 3].map(i => (
           <Input key={i} type="number" step="0.1" value={Number(arr[i] || 0).toFixed(3)}
             onChange={e => { const v = [...arr]; v[i] = parseFloat(e.target.value) || 0; onChange(v); }}
-            className="h-8 w-14 bg-[#1E222C] border-[#2A2F3A] text-sm text-center" />
+            className="h-8 w-14 bg-default-50 border-default-200 text-sm text-center" />
         ))}
       </div>
     </div>
@@ -1793,7 +1799,7 @@ function QuatRow({ label, value, onChange }) {
 function SliderRow({ label, min, max, step = 1, value, onChange }) {
   return (
     <div>
-      <div className="flex justify-between text-xs text-[#9CA3AF] mb-1">
+      <div className="flex justify-between text-xs text-default-500 mb-1">
         <span>{label}</span><span>{value?.toFixed(1)}</span>
       </div>
       <Slider min={min} max={max} step={step} value={value} onChange={(v) => onChange(v)} />
@@ -1814,12 +1820,12 @@ function PathModal({ isOpen, objects, duration, startFrame, onClose, onCreate })
   }, [isOpen, startFrame, duration]);
   const vec = (label, v, setV) => (
     <div>
-      <div className="text-xs text-[#9CA3AF] mb-1">{label}</div>
+      <div className="text-xs text-default-500 mb-1">{label}</div>
       <div className="flex gap-1">
         {[0, 1, 2].map(i => (
           <Input key={i} type="number" step="0.5" size="sm" value={v[i]}
             onChange={e => { const a = [...v]; a[i] = parseFloat(e.target.value) || 0; setV(a); }}
-            className="w-20 bg-[#1E222C] border-[#2A2F3A] text-sm text-center" />
+            className="w-20 bg-default-50 border-default-200 text-sm text-center" />
         ))}
       </div>
     </div>
@@ -1830,13 +1836,13 @@ function PathModal({ isOpen, objects, duration, startFrame, onClose, onCreate })
         <ModalHeader>新建运动路径</ModalHeader>
         <ModalBody className="space-y-3">
           <div>
-            <div className="text-xs text-[#9CA3AF] mb-1">绑定对象</div>
-            <Select selectedKey={targetId} onSelectionChange={k => setTargetId(String(k))} size="sm" className="w-full bg-[#1E222C]">
+            <div className="text-xs text-default-500 mb-1">绑定对象</div>
+            <Select selectedKey={targetId} onSelectionChange={k => setTargetId(String(k))} size="sm" className="w-full bg-default-50">
               {objects.map(o => <SelectItem key={o.id}>{o.name || o.id}</SelectItem>)}
             </Select>
           </div>
           <div>
-            <div className="text-xs text-[#9CA3AF] mb-1">路径类型</div>
+            <div className="text-xs text-default-500 mb-1">路径类型</div>
             <div className="flex flex-wrap gap-1">
               {['line', 'circle', 'rectangle'].map(k => (
                 <Chip key={k} variant="flat" color={kind === k ? 'primary' : 'default'} onClick={() => setKind(k)}>{k}</Chip>
@@ -1847,15 +1853,15 @@ function PathModal({ isOpen, objects, duration, startFrame, onClose, onCreate })
           {vec('终点 [x, y, z]', end, setEnd)}
           <div className="flex gap-3">
             <div className="flex-1">
-              <div className="text-xs text-[#9CA3AF] mb-1">起始帧</div>
-              <Input type="number" size="sm" value={startFrameV} onChange={e => setStartFrameV(parseInt(e.target.value) || 0)} className="bg-[#1E222C] border-[#2A2F3A]" />
+              <div className="text-xs text-default-500 mb-1">起始帧</div>
+              <Input type="number" size="sm" value={startFrameV} onChange={e => setStartFrameV(parseInt(e.target.value) || 0)} className="bg-default-50 border-default-200" />
             </div>
             <div className="flex-1">
-              <div className="text-xs text-[#9CA3AF] mb-1">结束帧（≤{duration}）</div>
-              <Input type="number" size="sm" value={endFrameV} onChange={e => setEndFrameV(parseInt(e.target.value) || 0)} className="bg-[#1E222C] border-[#2A2F3A]" />
+              <div className="text-xs text-default-500 mb-1">结束帧（≤{duration}）</div>
+              <Input type="number" size="sm" value={endFrameV} onChange={e => setEndFrameV(parseInt(e.target.value) || 0)} className="bg-default-50 border-default-200" />
             </div>
           </div>
-          <div className="text-xs text-[#6B7280]">播放时对象会在该帧区间内沿路径匀速移动；circle/rectangle 以起终点确定圆心/对角。</div>
+          <div className="text-xs text-default-400">播放时对象会在该帧区间内沿路径匀速移动；circle/rectangle 以起终点确定圆心/对角。</div>
         </ModalBody>
         <ModalFooter>
           <Button variant="flat" onClick={onClose}>取消</Button>

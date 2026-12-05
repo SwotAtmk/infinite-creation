@@ -31,6 +31,8 @@ const POSE_GROUPS = [
   { title: '根偏移', params: ['root_offset_y'] },
 ];
 const POSE_RANGES = Object.fromEntries(POSE_PARAMETERS);
+// 新增角色的默认区分色：一眼分清不同人物（保存时随 def.color 持久化）
+const ACTOR_COLORS = ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#8B5CF6', '#06B6D4', '#EC4899', '#84CC16'];
 
 export default function DirectorPage() {
   const toast = useToast();
@@ -182,6 +184,14 @@ export default function DirectorPage() {
         const { defaultDocument } = await import('../../lib/director/schema.js');
         d = defaultDocument();
       }
+      // 旧工程里角色都是默认灰（无法区分人物）：加载时按序分配区分色
+      let actorIdx = 0;
+      for (const o of d.objects || []) {
+        if (o.kind === 'actor' && (!o.color || o.color.toLowerCase() === '#bdbdbd')) {
+          o.color = ACTOR_COLORS[actorIdx % ACTOR_COLORS.length];
+          actorIdx++;
+        }
+      }
       await applyDocument(d);
       setProjectId(id);
       toast.success('已加载工程: ' + d.title);
@@ -309,6 +319,21 @@ export default function DirectorPage() {
     } catch (e) { toast.error(e.message); }
   }
 
+  // 改角色颜色（值存在 def 上，manager 把颜色写到材质，保存时持久化）
+  function changeActorColor(id, color) {
+    const actor = actorMgrRef.current?.get(id);
+    if (!actor) return;
+    pushUndo();
+    actor.def.color = color;
+    // 同步 docRef：列表色点读的是 doc.objects，不改这里色点要等保存才刷新
+    const obj = (docRef.current?.objects || []).find(o => o.id === id);
+    if (obj) obj.color = color;
+    actorMgrRef.current.setColor(id, color);
+    markDirty();
+    setDoc({ ...docRef.current });
+    sceneRef.current?.render();
+  }
+
   // 删除角色
   function deleteActor(id) {
     pushUndo();
@@ -316,6 +341,7 @@ export default function DirectorPage() {
     d.objects = d.objects.filter(o => o.id !== id);
     actorMgrRef.current?.remove(id);
     setSelectedId(null); setSelectedType(null);
+    setDoc({ ...docRef.current }); // 显式刷新列表（不依赖 pushUndo 的副作用）
     sceneRef.current?.render();
   }
 
@@ -342,9 +368,10 @@ export default function DirectorPage() {
     pushUndo();
     const d = docRef.current;
     const id = crypto.randomUUID();
-    const def = { id, kind: 'actor', name: '角色' + (d.objects.filter(o => o.kind === 'actor').length + 1),
+    const actorCount = d.objects.filter(o => o.kind === 'actor').length;
+    const def = { id, kind: 'actor', name: '角色' + (actorCount + 1),
       geometry_key: geometryKey, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
-      visible: true, color: '#bdbdbd', pose: {} };
+      visible: true, color: ACTOR_COLORS[actorCount % ACTOR_COLORS.length], pose: {} };
     d.objects.push(def);
     await actorMgrRef.current.add(def);
     setSelectedId(id); setSelectedType('actor');
@@ -836,12 +863,20 @@ export default function DirectorPage() {
                   <div className="text-xs text-[#9CA3AF] mb-1">已添加（{visibleActors.length}）</div>
                   {visibleActors.length === 0 && <div className="text-xs text-[#9CA3AF]">没有匹配的对象</div>}
                   {visibleActors.map(o => (
-                    <button key={o.id} type="button"
-                      className={`w-full text-left px-2 py-1.5 rounded text-sm ${selectedType === 'actor' && selectedId === o.id ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'text-[#E5E7EB] hover:bg-[#1E222C]'}`}
-                      onClick={() => { setSelectedId(o.id); setSelectedType('actor'); }}>
-                      <span className="inline-block w-2 h-2 rounded-full mr-1.5 align-middle" style={{ background: o.color || '#bdbdbd' }} />
-                      {o.name}
-                    </button>
+                    <div key={o.id}
+                      className={`flex items-center gap-1 rounded text-sm ${selectedType === 'actor' && selectedId === o.id ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'text-[#E5E7EB] hover:bg-[#1E222C]'}`}>
+                      <label className="relative w-4 h-4 shrink-0 cursor-pointer" title="点击改角色颜色"
+                        onClick={e => e.stopPropagation()}>
+                        <input type="color" value={o.color || '#bdbdbd'}
+                          onChange={e => changeActorColor(o.id, e.target.value)}
+                          className="absolute inset-0 w-4 h-4 opacity-0 cursor-pointer" />
+                        <span className="block w-4 h-4 rounded-full border border-white/30" style={{ background: o.color || '#bdbdbd' }} />
+                      </label>
+                      <button type="button" className="flex-1 text-left py-1.5 truncate"
+                        onClick={() => { setSelectedId(o.id); setSelectedType('actor'); }}>{o.name}</button>
+                      <button type="button" className="text-[#EF4444] hover:text-[#FF6B6B] px-1 text-xs" title={'删除 ' + o.name}
+                        onClick={() => { if (window.confirm('删除角色「' + o.name + '」？')) deleteActor(o.id); }}>✕</button>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -1024,7 +1059,12 @@ export default function DirectorPage() {
                 if (prop === 'position') actorMgrRef.current.setPosition(selectedId, val);
                 if (prop === 'rotation') actorMgrRef.current.setRotation(selectedId, val);
                 if (prop === 'scale') actorMgrRef.current.setScale(selectedId, val);
-                if (prop === 'color') actorMgrRef.current.setColor(selectedId, val);
+                if (prop === 'color') {
+                  actorMgrRef.current.setColor(selectedId, val);
+                  const obj = (docRef.current?.objects || []).find(o => o.id === selectedId);
+                  if (obj) obj.color = val;
+                  setDoc({ ...docRef.current });
+                }
                 if (prop === 'visible') actorMgrRef.current.setVisible(selectedId, val);
                 if (prop === 'pose') actorMgrRef.current.applyPose(selectedId, val);
                 markDirty();

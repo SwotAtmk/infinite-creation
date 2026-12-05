@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { Button, Input, Select, SelectItem, Slider, Tabs, Tab, Chip, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Textarea } from '@heroui/react';
 import { api } from '../api-client.js';
 import { useToast } from '../toast';
+import ThemeToggle from './ThemeToggle';
 import {
   ACTOR_GEOMETRIES, PROP_GEOMETRIES, PROP_GROUPS, PROP_PRESETS,
   PROP_LABELS, PROP_GROUP_LABELS,
@@ -39,6 +40,8 @@ function selKey(k) {
   if (k && typeof k === 'object' && 'currentKey' in k) return String(k.currentKey ?? '');
   return k == null ? '' : String(k);
 }
+// 导出分辨率：仅 360p / 480p 两档（无高清）
+const RESOLUTIONS = { '360p': [640, 360], '480p': [854, 480] };
 
 export default function DirectorPage() {
   const toast = useToast();
@@ -81,6 +84,7 @@ export default function DirectorPage() {
   const [cameraPreview, setCameraPreview] = useState(false);
   const [exportingVideo, setExportingVideo] = useState(false);
   const [exportProgress, setExportProgress] = useState('');
+  const [exportRes, setExportRes] = useState('360p'); // 导出分辨率：360p / 480p
   const [loading, setLoading] = useState(true);
 
   // 初始化场景
@@ -674,14 +678,14 @@ export default function DirectorPage() {
     const { Exporter } = await import('../../lib/director/exporter.js');
     const scene = sceneRef.current;
     const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera);
-    const blob = await exporter.exportFrame(currentFrame);
+    const blob = await exporter.exportFrame(currentFrame, RESOLUTIONS[exportRes]);
     const d = docRef.current;
     d.exports = d.exports || [];
     const n = d.exports.length + 1;
-    d.exports.push({ kind: 'still', frame: currentFrame, savedAt: new Date().toISOString(), name: `静帧 v${n}` });
+    d.exports.push({ kind: 'still', frame: currentFrame, savedAt: new Date().toISOString(), name: `静帧 v${n}（${exportRes}）` });
     markDirty();
-    downloadBlob(blob, `frame_${currentFrame}-v${n}.png`);
-    toast.success('已导出静帧（静帧 v' + n + '）');
+    downloadBlob(blob, `frame_${currentFrame}-v${n}-${exportRes}.png`);
+    toast.success('已导出静帧（静帧 v' + n + '，' + exportRes + '）');
   }
 
   // 导出工程 JSON
@@ -707,13 +711,14 @@ export default function DirectorPage() {
       const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera);
       const blob = await exporter.exportPreview(d, 24,
         (f, total) => setExportProgress(f + '/' + total),
-        (f) => syncFrame(f, true)); // 跳过 syncFrame 的渲染，由 Exporter 统一渲染
+        (f) => syncFrame(f, true), // 跳过 syncFrame 的渲染，由 Exporter 统一渲染
+        RESOLUTIONS[exportRes]);
       d.exports = d.exports || [];
       const n = d.exports.length + 1;
-      d.exports.push({ kind: 'preview', frame: 0, savedAt: new Date().toISOString(), name: `预演 v${n}` });
+      d.exports.push({ kind: 'preview', frame: 0, savedAt: new Date().toISOString(), name: `预演 v${n}（${exportRes}）` });
       markDirty();
-      downloadBlob(blob, `director-preview-v${n}.webm`);
-      toast.success('预演视频已导出（预演 v' + n + '）');
+      downloadBlob(blob, `director-preview-v${n}-${exportRes}.webm`);
+      toast.success('预演视频已导出（预演 v' + n + '，' + exportRes + '）');
     } catch (e) {
       toast.error('导出失败：' + e.message);
     } finally {
@@ -945,8 +950,15 @@ export default function DirectorPage() {
           <input type="file" accept="image/*" className="hidden" onChange={e => { if (e.target.files[0]) recognizeImage(e.target.files[0]); }} />
         </label>
         <Button size="sm" variant="flat" onClick={exportProject}>导出工程</Button>
+        <Select size="sm" className="w-20 bg-default-50 border-default-200"
+          selectedKey={exportRes} onSelectionChange={k => setExportRes(selKey(k))}
+          title="导出分辨率（仅 360p / 480p）">
+          <SelectItem key="360p" id="360p">360p</SelectItem>
+          <SelectItem key="480p" id="480p">480p</SelectItem>
+        </Select>
         <Button size="sm" variant="flat" onClick={exportPreviewVideo} isLoading={exportingVideo}>{exportingVideo ? '导出 ' + exportProgress : '导出预演'}</Button>
         <Button size="sm" variant="flat" onClick={exportFrame}>导出静帧</Button>
+        <ThemeToggle />
         <Button size="sm" variant="flat" onClick={() => setHistoryOpen(true)}>布景历史</Button>
         <Button size="sm" variant="flat" onClick={() => setExportsOpen(true)}>导出版本</Button>
       </div>
@@ -1124,7 +1136,7 @@ export default function DirectorPage() {
               <Button size="sm" variant="flat" onClick={openShotRefs}>分镜帧</Button>
             </div>
             {showPaths && (doc?.motion_paths || []).length > 0 && (
-              <div className="absolute top-12 left-2 rounded-lg bg-default-100/90 border border-default-200 p-2 space-y-1 max-w-56">
+              <div className="absolute top-12 left-2 rounded-lg bg-default-100 border border-default-200 p-2 space-y-1 max-w-56">
                 <div className="text-[10px] text-default-500">运动路径（{doc.motion_paths.length}）</div>
                 {doc.motion_paths.map(p => (
                   <div key={p.id} className="flex items-center gap-1 text-[11px]">
@@ -1380,7 +1392,7 @@ export default function DirectorPage() {
 
       {/* AI 助手浮动面板：一句话生成/修改场景 */}
       {aiChatOpen && (
-        <div className="absolute top-12 right-3 z-40 w-96 max-h-[70vh] flex flex-col rounded-xl border border-default-300 bg-default-100/97 shadow-2xl">
+        <div className="absolute top-12 right-3 z-40 w-96 max-h-[70vh] flex flex-col rounded-xl border border-default-300 bg-default-100 shadow-2xl">
           <div className="flex items-center gap-2 px-3 py-2 border-b border-default-200">
             <span className="text-sm font-semibold text-[#C4B5FD]">AI 导演助手</span>
             <span className="text-[10px] text-default-500 flex-1">一句话生成/修改场景</span>
@@ -1397,7 +1409,7 @@ export default function DirectorPage() {
               </div>
             ) : aiMessages.map((m, i) => (
               <div key={i} className={'text-xs rounded-lg px-2 py-1.5 whitespace-pre-wrap ' +
-                (m.role === 'user' ? 'bg-[#22D3EE]/20 text-[#22D3EE] ml-6' : 'bg-default-200 text-foreground mr-6')}>
+                (m.role === 'user' ? 'bg-[#22D3EE] text-[#0b1b22] ml-6' : 'bg-default-200 text-foreground mr-6')}>
                 {m.content}
               </div>
             ))}

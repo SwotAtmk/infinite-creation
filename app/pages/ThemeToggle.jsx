@@ -7,12 +7,12 @@ export default function ThemeToggle() {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
-  if (!mounted) return <Button isIconOnly variant="light" aria-label="切换主题" isDisabled />;
+  if (!mounted) return <Button isIconOnly variant="flat" aria-label="切换主题" isDisabled />;
   const isDark = theme === 'dark';
   return (
     <Button
       isIconOnly
-      variant="light"
+      variant="flat"
       aria-label="切换明暗主题"
       onPress={() => setTheme(isDark ? 'light' : 'dark')}
     >

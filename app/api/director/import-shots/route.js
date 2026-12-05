@@ -1,8 +1,10 @@
-// 从 infinite 项目的分镜审查数据生成 3D 导演台工程文档
+// 从 infinite 项目的分镜审查数据生成 3D 导演台工程文档（LLM 驱动）
 // GET /api/director/import-shots?projectId=xxx&chapter=标题&fps=24
 import { NextResponse } from 'next/server';
 import { Projects, Assets, Shots, Chapters } from '@/lib/core/index.js';
-import { shotsToDocument } from '@/lib/director/shot-bridge.js';
+import { loadConfig, llmChat } from '@/lib/core/index.js';
+import { DIRECTOR_IMPORT_SHOTS_PROMPT, buildImportShotsUserPrompt } from '@/lib/director/prompts.js';
+import { normalizeDoc } from '@/lib/director/normalize.js';
 import { validateDocument, DirectorSchemaError } from '@/lib/director/schema.js';
 import { MAX_PROPS } from '@/lib/director/constants.js';
 
@@ -41,7 +43,6 @@ export async function GET(req) {
 
     const assets = Assets.list(projectId);
     // 只导入分镜实际引用的角色/场景/道具，避免把整个项目的资产全搬进导演台
-    // （分镜里没出现的角色/场景不该出现在场景里；场景用内置 prop 模型简单模拟即可）
     const referencedCharIds = new Set(shots.flatMap(s => Array.isArray(s.character_ids) ? s.character_ids : []));
     const referencedSceneIds = new Set(shots.flatMap(s => Array.isArray(s.scene_ids) ? s.scene_ids : []));
     const referencedPropIds = new Set(shots.flatMap(s => Array.isArray(s.prop_ids) ? s.prop_ids : []));
@@ -54,7 +55,25 @@ export async function GET(req) {
       .slice(0, MAX_PROPS)
       .map(a => ({ id: a.id, name: a.name, category: a.category }));
 
-    const doc = shotsToDocument({ shots, actors, props, title: chapter ? chapter + '·导演台' : (project.name || '分镜') + '·导演台', fps });
+    // LLM 生成导演台文档
+    const cfg = loadConfig().llm;
+    if (!cfg?.baseUrl) return NextResponse.json({ error: '未配置 LLM Base URL，请先到「设置」里配置' }, { status: 400 });
+
+    const title = chapter ? chapter + '·导演台' : (project.name || '分镜') + '·导演台';
+    const messages = [
+      { role: 'system', content: DIRECTOR_IMPORT_SHOTS_PROMPT },
+      { role: 'user', content: buildImportShotsUserPrompt(shots, actors, props) },
+    ];
+
+    const { content } = await llmChat(cfg, messages, { json: true, temperature: 0.3, maxTokens: 12000 });
+    let parsed;
+    try {
+      parsed = JSON.parse(String(content).replace(/```json|```/g, '').trim());
+    } catch {
+      return NextResponse.json({ error: 'AI 返回的不是有效 JSON，请再试一次', raw: String(content).slice(0, 300) }, { status: 500 });
+    }
+
+    const doc = normalizeDoc(parsed, null);
     try {
       validateDocument(doc);
     } catch (e) {
@@ -63,10 +82,10 @@ export async function GET(req) {
       }
       throw e;
     }
+
     return NextResponse.json({
       document: doc,
       meta: {
-        ...doc.meta,
         project_id: projectId,
         chapter: chapter || '全部章节',
         cameras: doc.cameras.length,

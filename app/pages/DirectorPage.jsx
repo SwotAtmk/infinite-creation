@@ -9,7 +9,7 @@ import {
   ACTOR_GEOMETRIES, PROP_GEOMETRIES, PROP_GROUPS, PROP_PRESETS,
   PROP_LABELS, PROP_GROUP_LABELS,
   MOVE_PRESETS, MOVE_GROUPS, MOVE_LABELS, MOVE_GROUP_LABELS, CAMERA_PRESETS, ACTOR_POSES, POSE_PRESET_IDS,
-  POSE_PARAMETERS, MAX_PROPS, MAX_CAMERAS,
+  POSE_PARAMETERS, MAX_PROPS, MAX_CAMERAS, ACTOR_COLORS,
 } from '../../lib/director/constants.js';
 import { CHARACTER_COLORS } from '../../lib/core/shot-grid.js';
 
@@ -32,8 +32,6 @@ const POSE_GROUPS = [
   { title: '根偏移', params: ['root_offset_y'] },
 ];
 const POSE_RANGES = Object.fromEntries(POSE_PARAMETERS);
-// 新增角色的默认区分色：一眼分清不同人物（保存时随 def.color 持久化）
-const ACTOR_COLORS = ['#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#8B5CF6', '#06B6D4', '#EC4899', '#84CC16'];
 // HeroUI Select 的 onSelectionChange 参数是 Set（不是裸字符串），统一取首个 key
 function selKey(k) {
   if (k instanceof Set) return [...k][0] ?? '';
@@ -83,6 +81,8 @@ export default function DirectorPage() {
   const [exportingVideo, setExportingVideo] = useState(false);
   const [exportProgress, setExportProgress] = useState('');
   const [exportRes, setExportRes] = useState('360p'); // 导出分辨率：360p / 480p
+  const [exportFps, setExportFps] = useState(6); // 导出帧率（引导视频默认 6fps）
+  const [exportMode, setExportMode] = useState('color'); // 导出模式：color 常规 / depth 深度灰度
   const [loading, setLoading] = useState(true);
 
   // 初始化场景
@@ -664,6 +664,15 @@ export default function DirectorPage() {
     syncFrame(frame);
   }
 
+  // 时间轴快捷记录关键帧：当前选中对象按类型记（角色=姿态 / 道具=位置 / 相机=焦距）
+  function recordCurrentKeyframe() {
+    if (!selectedId) { toast.error('先在时间轴左侧选中一个角色/道具/相机'); return; }
+    if (selectedType === 'actor' && selectedActor) recordKey(selectedId, 'pose', { ...selectedActor.def.pose });
+    else if (selectedType === 'prop' && selectedProp) { const p = selectedProp.model.position; recordKey(selectedId, 'position', [p.x, p.y, p.z]); }
+    else if (selectedType === 'camera' && selectedCam) recordKey(selectedId, 'focal_length_mm', selectedCam.focal_length_mm || 50);
+    else toast.error('当前对象不支持记录关键帧');
+  }
+
   function downloadBlob(blob, name) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -719,13 +728,14 @@ export default function DirectorPage() {
     const { Exporter } = await import('../../lib/director/exporter.js');
     const scene = sceneRef.current;
     const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera);
-    const blob = await exporter.exportFrame(currentFrame, RESOLUTIONS[exportRes]);
+    const depth = exportMode === 'depth';
+    const blob = await exporter.exportFrame(currentFrame, RESOLUTIONS[exportRes], depth);
     const d = docRef.current;
     d.exports = d.exports || [];
     const n = d.exports.length + 1;
-    d.exports.push({ kind: 'still', frame: currentFrame, savedAt: new Date().toISOString(), name: `静帧 v${n}（${exportRes}）` });
+    d.exports.push({ kind: 'still', frame: currentFrame, savedAt: new Date().toISOString(), name: `静帧 v${n}（${exportRes}·${depth ? 'depth' : '常规'}）` });
     markDirty();
-    downloadBlob(blob, `frame_${currentFrame}-v${n}-${exportRes}.png`);
+    downloadBlob(blob, `frame_${currentFrame}-v${n}-${exportRes}-${depth ? 'depth' : 'color'}.png`);
   }
 
   // 导出工程 JSON
@@ -747,15 +757,22 @@ export default function DirectorPage() {
     setExportProgress('0/' + d.duration_frames);
     try {
       const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera);
-      const blob = await exporter.exportPreview(d, 24,
-        (f, total) => setExportProgress(f + '/' + total),
-        (f) => syncFrame(f, true), // 跳过 syncFrame 的渲染，由 Exporter 统一渲染
-        RESOLUTIONS[exportRes]);
+      const depth = exportMode === 'depth';
+      const blob = depth
+        ? await exporter.exportDepthPreview(d, exportFps,
+            (f, total) => setExportProgress(f + '/' + total),
+            (f) => syncFrame(f, true),
+            RESOLUTIONS[exportRes])
+        : await exporter.exportPreview(d, exportFps,
+            (f, total) => setExportProgress(f + '/' + total),
+            (f) => syncFrame(f, true),
+            RESOLUTIONS[exportRes]);
       d.exports = d.exports || [];
       const n = d.exports.length + 1;
-      d.exports.push({ kind: 'preview', frame: 0, savedAt: new Date().toISOString(), name: `预演 v${n}（${exportRes}）` });
+      d.exports.push({ kind: 'preview', frame: 0, savedAt: new Date().toISOString(), name: `预演 v${n}（${exportRes}·${exportFps}fps·${depth ? 'depth' : '常规'}）` });
       markDirty();
-      downloadBlob(blob, `director-preview-v${n}-${exportRes}.webm`);
+      const ext = blob.type === 'video/mp4' ? 'mp4' : 'webm';
+      downloadBlob(blob, `director-preview-v${n}-${exportRes}-${exportFps}fps-${depth ? 'depth' : 'color'}.${ext}`);
     } catch (e) {
       toast.error('导出失败：' + e.message);
     } finally {
@@ -764,22 +781,24 @@ export default function DirectorPage() {
     }
   }
 
-  // AI 识图导入
-  async function recognizeImage(file) {
-    const formData = new FormData();
-    formData.append('image', file);
-    try {
-      const result = await api.upload('/api/director/recognize', formData);
-      const d = result.document;
-      if (d) {
-        pushUndo();
-        // 必须走 applyDocument：识图出的 objects/cameras 要真正重建到 ActorManager/
-        // PropManager/CameraManager 才能出现在视口；只 setDoc 不会渲染任何对象。
-        await applyDocument(d);
-        markDirty();
-      }
-    } catch (e) { toast.error(e.message); }
+  // 工程 demo：加载预设场景
+  const [demoOpen, setDemoOpen] = useState(false);
+  async function loadDemo(kind) {
+    setDemoOpen(false);
+    const { demoTwoPerson, demoMeeting } = await import('../../lib/director/demos.js');
+    const d = kind === 'two' ? demoTwoPerson() : demoMeeting();
+    pushUndo();
+    await applyDocument(d);
+    markDirty();
   }
+  useEffect(() => {
+    if (!demoOpen) return;
+    const handler = (e) => {
+      if (!e.target.closest('.demo-dropdown')) setDemoOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [demoOpen]);
 
   // 选中对象
   function selectObject(id, type) {
@@ -960,13 +979,17 @@ export default function DirectorPage() {
         <Button size="sm" variant="flat" onClick={newProject}>新建</Button>
         <Button size="sm" variant="flat" onClick={saveProject}>保存</Button>
         {cameraPreview ? (
-          <Select size="sm" className="w-32 bg-default-50 border-default-200"
-            selectedKey={previewCamId || camMgrRef.current?.activeCamera?.id || ''}
-            onSelectionChange={k => switchPreviewCam(String(k))} title="切换预览的相机">
-            {(doc?.cameras || []).map(c => (
-              <SelectItem key={c.id} id={c.id}>{c.name || c.id.slice(0, 8)}</SelectItem>
-            ))}
-          </Select>
+          <>
+            <Select size="sm" className="w-32 bg-default-50 border-default-200"
+              selectedKey={previewCamId || camMgrRef.current?.activeCamera?.id || ''}
+              onSelectionChange={k => switchPreviewCam(selKey(k))} title="切换预览的相机">
+              {(doc?.cameras || []).map(c => (
+                <SelectItem key={c.id} id={c.id}>{c.name || c.id.slice(0, 8)}</SelectItem>
+              ))}
+            </Select>
+            <Button size="sm" variant="flat" color="default"
+              onClick={toggleCameraPreview}>退出预览</Button>
+          </>
         ) : (
           <Button size="sm" variant="flat" color="default"
             onClick={toggleCameraPreview}>机位预览</Button>
@@ -977,16 +1000,37 @@ export default function DirectorPage() {
           title="读取分镜审查数据，勾选分镜后用内置角色/道具/机位/运镜自动搭建场景">从分镜生成</Button>
         <Button size="sm" variant="flat" className="bg-[#A78BFA]/20 text-[#A78BFA]"
           onClick={() => setAiChatOpen(!aiChatOpen)}>AI 助手</Button>
-        <label className="cursor-pointer">
-          <Button size="sm" variant="flat" className="bg-[#22D3EE]/20 text-[#22D3EE]" title="上传参考图，AI 分析出角色/道具/机位生成场景">AI 识图导入</Button>
-          <input type="file" accept="image/*" className="hidden" onChange={e => { if (e.target.files[0]) recognizeImage(e.target.files[0]); }} />
-        </label>
+        <div className="relative demo-dropdown">
+          <Button size="sm" variant="flat" className="bg-[#22D3EE]/20 text-[#22D3EE]"
+            onClick={() => setDemoOpen(!demoOpen)}>工程demo</Button>
+          {demoOpen && (
+            <div className="absolute right-0 top-full mt-1 z-50 min-w-[140px] rounded-lg border border-default-200 bg-default-50 shadow-lg py-1">
+              <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-default-100"
+                onClick={() => loadDemo('two')}>双人互动</button>
+              <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-default-100"
+                onClick={() => loadDemo('meeting')}>多人开会</button>
+            </div>
+          )}
+        </div>
         <Button size="sm" variant="flat" onClick={exportProject}>导出工程</Button>
         <Select size="sm" className="w-20 bg-default-50 border-default-200"
           selectedKey={exportRes} onSelectionChange={k => setExportRes(selKey(k))}
           title="导出分辨率（仅 360p / 480p）">
           <SelectItem key="360p" id="360p">360p</SelectItem>
           <SelectItem key="480p" id="480p">480p</SelectItem>
+        </Select>
+        <Select size="sm" className="w-16 bg-default-50 border-default-200"
+          selectedKey={String(exportFps)} onSelectionChange={k => setExportFps(Number(selKey(k)))}
+          title="导出帧率（引导视频默认 6fps）">
+          <SelectItem key="6" id="6">6fps</SelectItem>
+          <SelectItem key="12" id="12">12fps</SelectItem>
+          <SelectItem key="24" id="24">24fps</SelectItem>
+        </Select>
+        <Select size="sm" className="w-16 bg-default-50 border-default-200"
+          selectedKey={exportMode} onSelectionChange={k => setExportMode(selKey(k))}
+          title="导出模式：常规颜色 / depth 深度灰度">
+          <SelectItem key="color" id="color">常规</SelectItem>
+          <SelectItem key="depth" id="depth">depth</SelectItem>
         </Select>
         <Button size="sm" variant="flat" onClick={exportPreviewVideo} isLoading={exportingVideo}>{exportingVideo ? '导出 ' + exportProgress : '导出预演'}</Button>
         <Button size="sm" variant="flat" onClick={exportFrame}>导出静帧</Button>
@@ -1178,8 +1222,12 @@ export default function DirectorPage() {
 
           {/* 底部时间轴：切镜轨 + 每个机位一行运镜轨（对齐 reveric 标杆） */}
           <div className="h-40 bg-default-100 border-t border-default-200 p-2 shrink-0 overflow-y-auto">
+            {(doc?.tracks || []).length === 0 && (doc?.camera_moves || []).length === 0 && (
+              <div className="text-[11px] text-default-400 mb-1">播放按关键帧轨道插值出动画；先在左侧选中对象、跳帧后「＋ 记录关键帧」，播放才有效果</div>
+            )}
             <div className="flex items-center gap-2 mb-2">
               <Button size="sm" variant="flat" onClick={togglePlay}>{playing ? '暂停' : '播放'}</Button>
+              <Button size="sm" variant="flat" color="primary" onClick={recordCurrentKeyframe} title="记录选中对象在当前帧的值（角色=姿态/道具=位置/相机=焦距）">记录关键帧</Button>
               <span className="text-sm text-default-500">帧 {currentFrame} / {doc?.duration_frames || 96}</span>
               <input type="range" min={0} max={doc?.duration_frames || 96} value={currentFrame}
                 onChange={e => onFrameChange(parseInt(e.target.value))}

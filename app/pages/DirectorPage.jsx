@@ -330,14 +330,20 @@ export default function DirectorPage() {
 
   // 保存工程（同时自动记入布景历史）
   async function saveProject() {
-    if (!projectId) { await newProject(); return; }
+    // 首次保存：内联创建工程并直接保存当前场景（不能走 newProject——它会 loadProject 空工程清掉当前场景）
+    let pid = projectId;
+    if (!pid) {
+      const p = await api.post('/api/director/projects', { name: '新导演台工程', type: 'director' });
+      pid = p.id;
+      setProjectId(pid);
+    }
     try {
       const d = docRef.current;
       const snapshot = snapshotScene();
       const prevHistory = Array.isArray(d.history) ? d.history : [];
       const history = [...prevHistory, { revision: prevHistory.length + 1, savedAt: new Date().toISOString(), document: snapshot }];
       const persisted = { ...snapshot, history: history.slice(-10), exports: d.exports || [] };
-      await api.put('/api/director/projects/' + projectId, { document: persisted });
+      await api.put('/api/director/projects/' + pid, { document: persisted });
       docRef.current = persisted;
       setDoc(persisted);
       clearDirty();
@@ -1208,15 +1214,21 @@ export default function DirectorPage() {
           {selectedType === 'actor' && selectedActor && (
             <>
               <ActorPanel actor={selectedActor} onChange={(prop, val) => {
+                // 先写回 doc 并触发重渲染：否则受控滑块/输入框的 value 不更新，拖动即弹回（控件看起来失灵）
+                const obj = (docRef.current?.objects || []).find(o => o.id === selectedId);
+                if (obj) {
+                  if (prop === 'position') obj.position = val;
+                  if (prop === 'rotation') obj.rotation = val;
+                  if (prop === 'scale') obj.scale = val;
+                  if (prop === 'color') obj.color = val;
+                  if (prop === 'visible') obj.visible = val;
+                  if (prop === 'pose') obj.pose = val;
+                  setDoc({ ...docRef.current });
+                }
                 if (prop === 'position') actorMgrRef.current.setPosition(selectedId, val);
                 if (prop === 'rotation') actorMgrRef.current.setRotation(selectedId, val);
                 if (prop === 'scale') actorMgrRef.current.setScale(selectedId, val);
-                if (prop === 'color') {
-                  actorMgrRef.current.setColor(selectedId, val);
-                  const obj = (docRef.current?.objects || []).find(o => o.id === selectedId);
-                  if (obj) obj.color = val;
-                  setDoc({ ...docRef.current });
-                }
+                if (prop === 'color') actorMgrRef.current.setColor(selectedId, val);
                 if (prop === 'visible') actorMgrRef.current.setVisible(selectedId, val);
                 if (prop === 'pose') actorMgrRef.current.applyPose(selectedId, val);
                 markDirty();
@@ -1247,6 +1259,7 @@ export default function DirectorPage() {
             <>
               <CameraPanel camera={selectedCam} objects={doc?.objects || []} currentFrame={currentFrame} onChange={(prop, val) => {
                 if (val !== undefined) selectedCam[prop] = val;
+                setDoc({ ...docRef.current });
                 camMgrRef.current._apply(selectedCam, currentFrame);
                 markDirty();
                 sceneRef.current?.render();

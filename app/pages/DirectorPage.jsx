@@ -1676,14 +1676,25 @@ function ParamRow({ label, value }) {
 }
 
 // 通用组件
+// 兼容 three Vector3/Quaternion（x,y,z,w）与普通数组，统一读成数组
+function asArray(value, len, fallback) {
+  if (Array.isArray(value) && value.length === len) return value;
+  if (value && typeof value === 'object') {
+    const keys = len === 4 ? ['x', 'y', 'z', 'w'] : ['x', 'y', 'z'];
+    if (keys.every(k => typeof value[k] === 'number')) return keys.map(k => value[k]);
+  }
+  return fallback;
+}
+
 function Vec3Row({ label, value, onChange }) {
+  const arr = asArray(value, 3, [0, 0, 0]);
   return (
     <div>
       <div className="text-xs text-[#9CA3AF] mb-1">{label}</div>
       <div className="flex gap-1">
         {[0, 1, 2].map(i => (
-          <Input key={i} type="number" step="0.1" value={value[i]?.toFixed(2) || 0}
-            onChange={e => { const v = [...value]; v[i] = parseFloat(e.target.value) || 0; onChange(v); }}
+          <Input key={i} type="number" step="0.1" value={Number(arr[i] || 0).toFixed(2)}
+            onChange={e => { const v = [...arr]; v[i] = parseFloat(e.target.value) || 0; onChange(v); }}
             className="h-8 w-16 bg-[#1E222C] border-[#2A2F3A] text-sm text-center" />
         ))}
       </div>
@@ -1692,13 +1703,14 @@ function Vec3Row({ label, value, onChange }) {
 }
 
 function QuatRow({ label, value, onChange }) {
+  const arr = asArray(value, 4, [0, 0, 0, 1]);
   return (
     <div>
       <div className="text-xs text-[#9CA3AF] mb-1">{label}</div>
       <div className="flex gap-1">
         {[0, 1, 2, 3].map(i => (
-          <Input key={i} type="number" step="0.1" value={value[i]?.toFixed(3) || 0}
-            onChange={e => { const v = [...value]; v[i] = parseFloat(e.target.value) || 0; onChange(v); }}
+          <Input key={i} type="number" step="0.1" value={Number(arr[i] || 0).toFixed(3)}
+            onChange={e => { const v = [...arr]; v[i] = parseFloat(e.target.value) || 0; onChange(v); }}
             className="h-8 w-14 bg-[#1E222C] border-[#2A2F3A] text-sm text-center" />
         ))}
       </div>

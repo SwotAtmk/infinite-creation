@@ -6,6 +6,7 @@ import { api } from '../api-client.js';
 import { useToast } from '../toast';
 import {
   ACTOR_GEOMETRIES, PROP_GEOMETRIES, PROP_GROUPS, PROP_PRESETS,
+  PROP_LABELS, PROP_GROUP_LABELS,
   MOVE_PRESETS, MOVE_GROUPS, CAMERA_PRESETS, ACTOR_POSES, POSE_PRESET_IDS,
   POSE_PARAMETERS, MAX_PROPS, MAX_CAMERAS,
 } from '../../lib/director/constants.js';
@@ -109,6 +110,11 @@ export default function DirectorPage() {
 
   // 应用文档到场景（加载工程 / 恢复历史快照共用）
   async function applyDocument(d) {
+    // 旧工程存的是暗光基线（0.18/1.0），迁移到新基线以免面板值与渲染不符。
+    if (d.lighting) {
+      if ((d.lighting.ambient_intensity ?? 0) < 0.55) d.lighting.ambient_intensity = 0.85;
+      if ((d.lighting.key_intensity ?? 0) < 1.2) d.lighting.key_intensity = 1.6;
+    }
     docRef.current = d;
     setDoc(d);
     const scene = sceneRef.current;
@@ -304,7 +310,9 @@ export default function DirectorPage() {
       toast.error('道具已达上限 ' + MAX_PROPS + ' 个，请先删除部分道具'); return;
     }
     const id = crypto.randomUUID();
-    const def = { id, kind: 'prop', name: '道具' + (d.objects.filter(o => o.kind === 'prop').length + 1),
+    const shortName = geometryKey.replace(/^prop\./, '').replace(/\.v1$/, '');
+    const label = PROP_LABELS[shortName] || shortName;
+    const def = { id, kind: 'prop', name: label + ' ' + (d.objects.filter(o => o.kind === 'prop').length + 1),
       geometry_key: geometryKey, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
       visible: true, color: '#bdbdbd' };
     d.objects.push(def);
@@ -718,10 +726,10 @@ export default function DirectorPage() {
                 <Button size="sm" variant="flat" onClick={() => setAssetModal({ type: 'prop' })}>+ 添加道具</Button>
                 {PROP_GROUPS.map(group => (
                   <div key={group}>
-                    <div className="text-xs text-[#9CA3AF] mt-2 mb-1">{group}</div>
+                    <div className="text-xs text-[#9CA3AF] mt-2 mb-1">{PROP_GROUP_LABELS[group] || group}</div>
                     <div className="flex flex-wrap gap-1">
                       {PROP_PRESETS.filter(p => p.group === group).map(p => (
-                        <Chip key={p.name} variant="flat" size="sm" onClick={() => addProp(`prop.${p.name}.v1`)}>{p.name}</Chip>
+                        <Chip key={p.name} variant="flat" size="sm" onClick={() => addProp(`prop.${p.name}.v1`)}>{PROP_LABELS[p.name] || p.name}</Chip>
                       ))}
                     </div>
                   </div>
@@ -957,10 +965,10 @@ export default function DirectorPage() {
               <div className="space-y-2 max-h-60 overflow-y-auto">
                 {PROP_GROUPS.map(group => (
                   <div key={group}>
-                    <div className="text-xs text-[#9CA3AF] mb-1">{group}</div>
+                    <div className="text-xs text-[#9CA3AF] mb-1">{PROP_GROUP_LABELS[group] || group}</div>
                     <div className="flex flex-wrap gap-1">
                       {PROP_PRESETS.filter(p => p.group === group).map(p => (
-                        <Chip key={p.name} variant="flat" onClick={() => addProp(`prop.${p.name}.v1`)}>{p.name}</Chip>
+                        <Chip key={p.name} variant="flat" onClick={() => addProp(`prop.${p.name}.v1`)}>{PROP_LABELS[p.name] || p.name}</Chip>
                       ))}
                     </div>
                   </div>

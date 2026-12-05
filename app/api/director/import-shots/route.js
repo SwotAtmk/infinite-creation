@@ -18,6 +18,7 @@ export async function GET(req) {
   const url = new URL(req.url);
   const projectId = url.searchParams.get('projectId') || '';
   const chapter = url.searchParams.get('chapter') || '';
+  const shotIdsParam = url.searchParams.get('shotIds') || '';
   const fps = Math.max(12, Math.min(60, Number(url.searchParams.get('fps')) || 24));
   if (!projectId) return NextResponse.json({ error: '缺少 projectId' }, { status: 400 });
   const project = Projects.get(projectId);
@@ -33,7 +34,10 @@ export async function GET(req) {
       if (hit) targetTitle = hit.title;
       shots = shots.filter(s => s.chapter === targetTitle);
     }
-    if (!shots.length) return NextResponse.json({ error: chapter ? '该章节没有分镜' : '该项目还没有分镜，请先到「分镜审查」生成分镜' }, { status: 400 });
+    // 弹框精选：只导入勾选的分镜（保持项目叙事顺序，不重排）
+    const picked = new Set(shotIdsParam.split(',').map(s => s.trim()).filter(Boolean));
+    if (picked.size) shots = shots.filter(s => picked.has(s.id));
+    if (!shots.length) return NextResponse.json({ error: picked.size ? '所选分镜不存在或没有可导入的分镜' : (chapter ? '该章节没有分镜' : '该项目还没有分镜，请先到「分镜审查」生成分镜') }, { status: 400 });
 
     const assets = Assets.list(projectId);
     // 角色映射：优先用分镜里 character_ids 实际引用的资产，按引用顺序摆位/取色

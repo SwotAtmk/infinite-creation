@@ -71,10 +71,7 @@ export default function DirectorPage() {
   const [pathModal, setPathModal] = useState(null); // 新建路径弹窗
   const [shotRefsOpen, setShotRefsOpen] = useState(false); // 分镜参考帧清单
   const [shotRefs, setShotRefs] = useState([]);
-  const [sourceProjects, setSourceProjects] = useState([]);
-  const [sourceProjectId, setSourceProjectId] = useState('');
-  const [sourceChapters, setSourceChapters] = useState([]);
-  const [sourceChapter, setSourceChapter] = useState('');
+  const [shotPicker, setShotPicker] = useState(null); // {projectId, projects, shots, chapters, chapter, selected:Set, loading, importing}
   const [importing, setImporting] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [aiMessages, setAiMessages] = useState([]); // {role:'user'|'assistant', content}
@@ -119,11 +116,6 @@ export default function DirectorPage() {
         if (projects.items?.length) {
           await loadProject(projects.items[0].id);
         }
-      } catch {}
-      // 加载可用于「从分镜生成」的 infinite 项目列表
-      try {
-        const r = await api.get('/api/projects?type=agent&pageSize=100');
-        setSourceProjects(r?.items || []);
       } catch {}
       // resize
       const onResize = () => {
@@ -572,32 +564,66 @@ export default function DirectorPage() {
     })();
   }
 
-  // 选择来源项目后加载它的章节（供「从分镜生成」按章节过滤）
-  async function onSourceProjectChange(pid) {
-    setSourceProjectId(pid);
-    setSourceChapter('');
-    setSourceChapters([]);
-    if (!pid) return;
-    try {
-      const chs = await api.get('/api/projects/' + pid + '/chapters');
-      setSourceChapters(Array.isArray(chs) ? chs : []);
-    } catch {}
+  // 「从分镜生成」弹框：打开时加载 infinite 项目列表，选择项目后列出其分镜供勾选
+  function openShotPicker() {
+    setShotPicker({ projectId: '', projects: [], shots: [], chapters: [], chapter: '', selected: new Set(), loading: false });
+    api.get('/api/projects?type=agent&pageSize=100')
+      .then(r => setShotPicker(p => (p ? { ...p, projects: r?.items || [] } : p)))
+      .catch(() => {});
   }
 
-  // 从分镜审查数据自动搭建场景：角色/道具资产 + 机位景别 + 运镜描述
-  async function importFromShots() {
-    if (!sourceProjectId) { toast.error('请先选择来源项目'); return; }
+  // 弹框内切换来源项目：加载该项目的分镜 + 章节（按章节过滤）
+  async function loadPickerShots(pid) {
+    setShotPicker(p => ({ ...p, projectId: pid, shots: [], chapters: [], chapter: '', loading: true, selected: new Set() }));
+    if (!pid) return;
+    try {
+      const [shots, chs] = await Promise.all([
+        api.get('/api/projects/' + pid + '/shots'),
+        api.get('/api/projects/' + pid + '/chapters'),
+      ]);
+      setShotPicker(p => ({ ...p, shots: Array.isArray(shots) ? shots : [], chapters: Array.isArray(chs) ? chs : [], loading: false }));
+    } catch {
+      setShotPicker(p => ({ ...p, loading: false }));
+    }
+  }
+
+  function togglePickerShot(id) {
+    setShotPicker(p => {
+      if (!p) return p;
+      const next = new Set(p.selected);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return { ...p, selected: next };
+    });
+  }
+
+  function togglePickerChapterAll(list) {
+    const ids = list.map(s => s.id);
+    const allPicked = ids.every(id => shotPicker.selected.has(id));
+    setShotPicker(p => {
+      const next = new Set(p.selected);
+      if (allPicked) ids.forEach(id => next.delete(id));
+      else ids.forEach(id => next.add(id));
+      return { ...p, selected: next };
+    });
+  }
+
+  // 从分镜审查数据自动搭建场景：只导入勾选的分镜（角色/道具资产 + 机位景别 + 运镜描述）
+  async function confirmShotImport() {
+    const p = shotPicker;
+    if (!p?.projectId) { toast.error('请先选择来源项目'); return; }
+    if (!p.selected.size) { toast.error('请至少勾选一个分镜'); return; }
     if (importing) return;
     setImporting(true);
     try {
-      const qs = new URLSearchParams({ projectId: sourceProjectId });
-      if (sourceChapter) qs.set('chapter', sourceChapter);
+      const qs = new URLSearchParams({ projectId: p.projectId, shotIds: [...p.selected].join(',') });
+      if (p.chapter) qs.set('chapter', p.chapter);
       const res = await api.get('/api/director/import-shots?' + qs.toString());
       const d = res?.document;
       if (!d) throw new Error(res?.error || '生成失败');
       pushUndo();
       await applyDocument(d);
       markDirty();
+      setShotPicker(null);
       const m = res.meta || {};
       toast.success('已从分镜搭建场景：' + (m.shot_count || 0) + ' 镜 / ' + (m.actors || m.actor_count || 0) + ' 角色 / '
         + (m.cameras || 0) + ' 机位 / ' + (m.moves || 0) + ' 段运镜');
@@ -930,19 +956,9 @@ export default function DirectorPage() {
         <Button size="sm" variant={cameraPreview ? 'solid' : 'flat'} color={cameraPreview ? 'primary' : 'default'}
           onClick={toggleCameraPreview}>{cameraPreview ? '机位预览中' : '机位预览'}</Button>
         <div className="flex-1" />
-        <Select size="sm" className="w-32 bg-default-50 border-default-200"
-          selectedKey={sourceProjectId} onSelectionChange={k => onSourceProjectChange(selKey(k))}
-          placeholder="来源项目" title="选择要导入分镜的 infinite 项目">
-          {sourceProjects.map(pj => <SelectItem key={pj.id} id={pj.id}>{pj.name || pj.id}</SelectItem>)}
-        </Select>
-        <Select size="sm" className="w-28 bg-default-50 border-default-200"
-          selectedKey={sourceChapter} onSelectionChange={k => setSourceChapter(selKey(k))}
-          placeholder="全部章节" title="只导入某章的分镜（不选=全部）" isDisabled={!sourceChapters.length}>
-          <SelectItem key="" id="">全部章节</SelectItem>
-          {sourceChapters.map(c => <SelectItem key={c.id} id={c.title}>{c.title}（{c.shotCount || 0}镜）</SelectItem>)}
-        </Select>
         <Button size="sm" variant="flat" className="bg-[#34D399]/20 text-[#34D399]" isLoading={importing}
-          onClick={importFromShots} title="读取分镜审查数据，用内置角色/道具/机位/运镜自动搭建场景">从分镜生成</Button>
+          onClick={() => (shotPicker ? setShotPicker(null) : openShotPicker())}
+          title="读取分镜审查数据，勾选分镜后用内置角色/道具/机位/运镜自动搭建场景">从分镜生成</Button>
         <Button size="sm" variant="flat" className="bg-[#A78BFA]/20 text-[#A78BFA]"
           onClick={() => setAiChatOpen(!aiChatOpen)}>AI 助手</Button>
         <label className="cursor-pointer">
@@ -1352,6 +1368,91 @@ export default function DirectorPage() {
             )}
           </ModalBody>
           <ModalFooter><Button variant="flat" onClick={() => setAssetModal(null)}>取消</Button></ModalFooter>
+        </ModalContent>
+      </Modal>
+
+      {/* 从分镜生成：选择分镜弹框 */}
+      <Modal isOpen={!!shotPicker} onClose={() => setShotPicker(null)}>
+        <ModalContent className="w-[min(92vw,34rem)] max-h-[80vh]">
+          <ModalHeader className="flex items-center justify-between">
+            <span>从分镜生成场景</span>
+            <Button size="sm" variant="flat" color="primary" isLoading={importing}
+              isDisabled={!shotPicker?.selected?.size} onClick={confirmShotImport}>导入所选（{shotPicker?.selected?.size || 0}镜）</Button>
+          </ModalHeader>
+          <ModalBody className="space-y-3">
+            <div className="flex gap-2">
+              <Select size="sm" className="flex-1 bg-default-50 border-default-200"
+                selectedKey={shotPicker?.projectId || ''} placeholder="选择来源项目"
+                onSelectionChange={k => loadPickerShots(selKey(k))}>
+                {(shotPicker?.projects || []).map(pj => <SelectItem key={pj.id} id={pj.id}>{pj.name || pj.id}</SelectItem>)}
+              </Select>
+              <Select size="sm" className="w-32 bg-default-50 border-default-200"
+                selectedKey={shotPicker?.chapter || ''} placeholder="全部章节"
+                isDisabled={!shotPicker?.shots?.length}
+                onSelectionChange={k => setShotPicker(p => (p ? { ...p, chapter: selKey(k) } : p))}>
+                <SelectItem key="" id="">全部章节</SelectItem>
+                {(shotPicker?.chapters || []).map(c => <SelectItem key={c.id} id={c.title}>{c.title}（{c.shotCount || 0}镜）</SelectItem>)}
+              </Select>
+            </div>
+            {!shotPicker?.projectId
+              ? <div className="text-xs text-default-500 py-8 text-center">请先选择来源项目（infinite 分镜工程）</div>
+              : shotPicker.loading
+                ? <div className="text-xs text-default-500 py-8 text-center">正在读取分镜…</div>
+                : !shotPicker.shots.length
+                  ? <div className="text-xs text-default-500 py-8 text-center">该项目还没有分镜，请先到「分镜审查」生成分镜</div>
+                  : (() => {
+                      // 按章节分组展示；章节过滤时只显示该章
+                      const groups = [];
+                      const shots = shotPicker.chapter
+                        ? shotPicker.shots.filter(s => s.chapter === shotPicker.chapter)
+                        : shotPicker.shots;
+                      const byChapter = new Map();
+                      for (const s of shots) {
+                        const key = s.chapter || '（未分章）';
+                        if (!byChapter.has(key)) { byChapter.set(key, []); groups.push(key); }
+                        byChapter.get(key).push(s);
+                      }
+                      const clip = (t, n) => { const v = String(t || '').replace(/\s+/g, ' ').trim(); return v.length > n ? v.slice(0, n) + '…' : v; };
+                      return (
+                        <div className="max-h-[46vh] overflow-y-auto space-y-3 pr-1">
+                          {groups.map(ch => {
+                            const list = byChapter.get(ch);
+                            const allPicked = list.every(s => shotPicker.selected.has(s.id));
+                            return (
+                              <div key={ch}>
+                                <label className="flex items-center gap-1.5 text-xs text-default-500 mb-1 select-none cursor-pointer">
+                                  <input type="checkbox" checked={allPicked}
+                                    onChange={() => togglePickerChapterAll(list)} />
+                                  {ch}<span className="text-default-400">（{list.length}镜）</span>
+                                </label>
+                                <div className="space-y-1">
+                                  {list.map(s => (
+                                    <label key={s.id} className="flex items-start gap-2 rounded-lg border border-default-200 px-2 py-1.5 cursor-pointer hover:bg-default-50">
+                                      <input type="checkbox" className="mt-0.5" checked={shotPicker.selected.has(s.id)}
+                                        onChange={() => togglePickerShot(s.id)} />
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-2 text-xs">
+                                          <span className="text-default-400 shrink-0">#{s.idx ?? '?'}</span>
+                                          <span className="font-medium truncate">{clip(s.scene_name, 14) || '（未命名场景）'}</span>
+                                          <span className="text-default-400 shrink-0">{s.duration || 5}s</span>
+                                        </div>
+                                        <div className="text-xs text-default-500 truncate">
+                                          {clip(s.camera, 16) || '—'} · {clip([s.visual, s.narration].filter(Boolean).join(' / '), 40) || '—'}
+                                        </div>
+                                      </div>
+                                    </label>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="flat" isDisabled={importing} onClick={() => setShotPicker(null)}>取消</Button>
+          </ModalFooter>
         </ModalContent>
       </Modal>
 

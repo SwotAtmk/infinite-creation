@@ -69,6 +69,7 @@ export default function DirectorPage() {
   const [showPaths, setShowPaths] = useState(false);
   const [cameraPreview, setCameraPreview] = useState(false);
   const [exportingVideo, setExportingVideo] = useState(false);
+  const [exportProgress, setExportProgress] = useState('');
   const [loading, setLoading] = useState(true);
 
   // 初始化场景
@@ -199,7 +200,8 @@ export default function DirectorPage() {
   }
 
   // 同步某帧：关键帧轨道 + 运镜 + 机位预览（不改动文档里的机位基准值）
-  function syncFrame(frame) {
+  // skipRender：导出预演时由 Exporter 统一渲染，跳过这里避免双重渲染拖慢导出
+  function syncFrame(frame, skipRender = false) {
     setCurrentFrame(frame);
     const scene = sceneRef.current;
     const d = docRef.current;
@@ -239,7 +241,7 @@ export default function DirectorPage() {
         scene.renderCamera.updateProjectionMatrix();
       }
     }
-    scene.requestRender();
+    if (!skipRender) scene.requestRender();
   }
 
   // 从 manager 提取当前场景的纯数据快照（无环、不嵌 history）——保存/撤销/布景历史共用
@@ -639,11 +641,15 @@ export default function DirectorPage() {
     const scene = sceneRef.current;
     const d = docRef.current;
     if (!scene || !d) return;
+    if (playing) togglePlay(); // 先暂停播放，避免动画循环与导出争抢渲染
     setExportingVideo(true);
+    setExportProgress('0/' + d.duration_frames);
     toast.success('开始导出预演，请勿切换页面');
     try {
       const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera);
-      const blob = await exporter.exportPreview(d, 24, null, (f) => syncFrame(f));
+      const blob = await exporter.exportPreview(d, 24,
+        (f, total) => setExportProgress(f + '/' + total),
+        (f) => syncFrame(f, true)); // 跳过 syncFrame 的渲染，由 Exporter 统一渲染
       d.exports = d.exports || [];
       const n = d.exports.length + 1;
       d.exports.push({ kind: 'preview', frame: 0, savedAt: new Date().toISOString(), name: `预演 v${n}` });
@@ -654,6 +660,7 @@ export default function DirectorPage() {
       toast.error('导出失败：' + e.message);
     } finally {
       setExportingVideo(false);
+      setExportProgress('');
     }
   }
 
@@ -867,7 +874,7 @@ export default function DirectorPage() {
           <input type="file" accept="image/*" className="hidden" onChange={e => { if (e.target.files[0]) recognizeImage(e.target.files[0]); }} />
         </label>
         <Button size="sm" variant="flat" onClick={exportProject}>导出工程</Button>
-        <Button size="sm" variant="flat" onClick={exportPreviewVideo} isLoading={exportingVideo}>导出预演</Button>
+        <Button size="sm" variant="flat" onClick={exportPreviewVideo} isLoading={exportingVideo}>{exportingVideo ? '导出 ' + exportProgress : '导出预演'}</Button>
         <Button size="sm" variant="flat" onClick={exportFrame}>导出静帧</Button>
         <Button size="sm" variant="flat" onClick={() => setHistoryOpen(true)}>布景历史</Button>
         <Button size="sm" variant="flat" onClick={() => setExportsOpen(true)}>导出版本</Button>

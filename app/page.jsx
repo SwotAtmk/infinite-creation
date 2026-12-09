@@ -14,6 +14,7 @@ import MusicGenPage from './pages/MusicGenPage';
 import VoiceDesignPage from './pages/VoiceDesignPage';
 import DigitalHumanPage from './pages/DigitalHumanPage';
 import RankShadowPage from './pages/RankShadowPage';
+import DirectorPage from './pages/DirectorPage';
 import { ToastProvider } from './toast';
 
 // 首页左侧菜单：不同类型对应不同工作台页面。
@@ -26,6 +27,7 @@ const MENU = [
   { id: 'video', label: '视频生成' },
   { id: 'music', label: '音乐生成' },
   { id: 'tts', label: '音色设计' },
+  { id: 'director', label: '3D导演台', badge: 'alpha' },
 ];
 
 // 视图 ↔ URL 双向同步：/?mode=xxx（简单模式）或 /?mode=agent&view=project&id=xxx&tab=yyy
@@ -72,6 +74,15 @@ export default function App() {
   const mode = state.mode;
   const title = (MENU.find((m) => m.id === mode) || {}).label || 'Agent无限创作';
 
+  if (mode === 'director') {
+    return (
+      <ToastProvider>
+        {/* 导演台独占全屏：脱离常规页面布局，视口铺满浏览器 */}
+        <DirectorPage />
+      </ToastProvider>
+    );
+  }
+
   return (
     <ToastProvider>
       <div className="max-w-[1200px] mx-auto px-5 py-5">
@@ -97,7 +108,7 @@ export default function App() {
                 key={m.id}
                 onClick={() => goMode(m.id)}
                 className={'text-left px-3 py-2 rounded-lg text-sm border-0 cursor-pointer transition-colors ' + (mode === m.id ? 'bg-primary text-primary-foreground' : 'bg-transparent text-foreground hover:bg-default-100')}
-              >{m.label}</button>
+              >{m.label}{m.badge && <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] leading-none bg-default-200 text-default-500 align-middle">{m.badge}</span>}</button>
             ))}
           </aside>
 

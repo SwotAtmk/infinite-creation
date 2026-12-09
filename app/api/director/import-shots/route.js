@@ -74,6 +74,18 @@ export async function GET(req) {
     }
 
     const doc = normalizeDoc(parsed, null);
+    // 角色必须进角色栏：LLM 偶尔把角色标成 prop 输出，按 actors 名单强制纠正
+    // （名字命中 actor 资产的对象改回 actor，并按性别修正 geometry_key）
+    const actorByName = new Map(actors.map(a => [a.name, a]));
+    for (const o of doc.objects || []) {
+      const actor = actorByName.get(o.name);
+      if (!actor) continue;
+      o.kind = 'actor';
+      o.geometry_key = ['actor.male.v1', 'actor.female.v1'].includes(o.geometry_key)
+        ? o.geometry_key
+        : (actor.gender === 'female' ? 'actor.female.v1' : 'actor.male.v1');
+      delete o.mount; // 角色不应有挂载
+    }
     try {
       validateDocument(doc);
     } catch (e) {

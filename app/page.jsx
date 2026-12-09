@@ -29,7 +29,7 @@ const MENU = [
   { id: 'video', label: '视频生成' },
   { id: 'music', label: '音乐生成' },
   { id: 'tts', label: '音色设计' },
-  { id: 'director', label: '3D导演台' },
+  { id: 'director', label: '3D导演台', badge: 'alpha' },
 ];
 
 // 视图 ↔ URL 双向同步：/?mode=xxx（简单模式）或 /?mode=agent&view=project&id=xxx&tab=yyy
@@ -110,7 +110,7 @@ export default function App() {
                 key={m.id}
                 onClick={() => goMode(m.id)}
                 className={'text-left px-3 py-2 rounded-lg text-sm border-0 cursor-pointer transition-colors ' + (mode === m.id ? 'bg-primary text-primary-foreground' : 'bg-transparent text-foreground hover:bg-default-100')}
-              >{m.label}</button>
+              >{m.label}{m.badge && <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] leading-none bg-default-200 text-default-500 align-middle">{m.badge}</span>}</button>
             ))}
           </aside>
 

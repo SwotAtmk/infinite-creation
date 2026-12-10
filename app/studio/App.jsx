@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clapperboard, Feather, Github, Image as ImageIcon, LayoutGrid, Mic2, Music4, Repeat2, Sparkles, UserRound, Video } from 'lucide-react';
+import { Clapperboard, Feather, Film, Github, Image as ImageIcon, LayoutGrid, Mic2, Music4, Repeat2, Sparkles, UserRound, Video } from 'lucide-react';
 import { ToastProvider } from './components/toast.jsx';
 import BackToTop from './components/BackToTop.jsx';
 import SurveyPrompt from './components/SurveyPrompt.jsx';
@@ -29,6 +29,7 @@ const MENU = [
   { id: 'music', label: '音乐生成', icon: Music4 },
   { id: 'tts', label: '音色设计', icon: Mic2 },
   { id: 'tts_clone', label: '音色克隆', icon: Repeat2 },
+  { id: 'director', label: '3D导演台', icon: Film, alpha: true },
 ];
 
 function parseState() {
@@ -102,7 +103,14 @@ export default function App() {
     setState(v);
   };
 
-  const goMode = (mode) => go({ mode, view: { type: 'list' } });
+  const goMode = (mode) => {
+    // 3D导演台独占全屏，脱离 Studio 布局，整页跳转交给 app/page.jsx 接管渲染
+    if (mode === 'director') {
+      window.location.assign('/?mode=director');
+      return;
+    }
+    go({ mode, view: { type: 'list' } });
+  };
 
   const setTab = (tab) => {
     setState((v) => {
@@ -116,6 +124,7 @@ export default function App() {
   // 所有项目列表中：Agent 项目进项目页，其余类型切到对应工作台（与经典界面一致）
   const openFromAll = (project) => {
     if ((project.type || 'agent') === 'agent' || !project.type) openProject(project.id);
+    else if (project.type === 'director') window.location.assign('/?mode=director&id=' + encodeURIComponent(project.id)); // 导演台整页应用，带 id 深链直接载入该工程
     else goMode(project.type);
   };
 
@@ -161,6 +170,8 @@ export default function App() {
                         <span className="flex-1 whitespace-nowrap text-left">{m.label}</span>
                         {m.beta ? (
                           <span className="shrink-0 rounded-full border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[var(--accent)]">beta</span>
+                        ) : m.alpha ? (
+                          <span className="shrink-0 rounded-full border border-[var(--line-strong)] bg-white/[0.05] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[var(--fg-3)]">alpha</span>
                         ) : null}
                       </button>
                     );

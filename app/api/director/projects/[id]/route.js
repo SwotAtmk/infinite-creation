@@ -30,6 +30,9 @@ export async function PUT(req, { params }) {
   const rawCtx = project.context;
   const ctx = typeof rawCtx === 'string' ? safeParse(rawCtx) : (rawCtx || {});
   ctx.directorDocument = doc;
-  Projects.update(id, { context: JSON.stringify(ctx) });
+  // 工程名跟随文档：顶部改名后保存，作品集列表同步更新
+  const update = { context: JSON.stringify(ctx) };
+  if (typeof body.name === 'string' && body.name.trim()) update.name = body.name.trim();
+  Projects.update(id, update);
   return NextResponse.json({ ok: true });
 }

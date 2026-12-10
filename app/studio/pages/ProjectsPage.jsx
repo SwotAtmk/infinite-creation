@@ -64,6 +64,9 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
   // Agent 项目在作品集里仍按项目卡片展示；单独拉全量，避免被其它类型的项目挤出第一页
   const [agentProjects, setAgentProjects] = useState([]);
   const [agentLoading, setAgentLoading] = useState(false);
+  // 3D导演台工程同样按项目卡片展示（无生成作品记录，需单独拉取）
+  const [directorProjects, setDirectorProjects] = useState([]);
+  const [directorLoading, setDirectorLoading] = useState(false);
 
   // 一个内容框：自动模式当小说原文，剧本模式当剧本内容
   const [form, setForm] = useState({ name: '', novel: '', scriptMode: 'auto', style: '', customStyle: '', res: '480P', ratio: '16:9', cw: '', ch: '', imageRes: '1K', enableBgm: true, enableSubtitles: true });
@@ -229,6 +232,19 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
 
   useEffect(() => { loadAgentProjects(); }, [loadAgentProjects]);
 
+  // 3D导演台工程同样按项目卡片展示（无生成作品记录，需单独拉取）
+  const loadDirectorProjects = useCallback(() => {
+    if (!isPortfolio) return Promise.resolve();
+    setDirectorLoading(true);
+    return api
+      .get('/api/projects?type=director&pageSize=100')
+      .then((r) => setDirectorProjects(r.items || []))
+      .catch((e) => toast.error(e.message))
+      .finally(() => setDirectorLoading(false));
+  }, [isPortfolio]);
+
+  useEffect(() => { loadDirectorProjects(); }, [loadDirectorProjects]);
+
   // 有作品在生成时定时刷新，让「生成中」自动变成成片，不必手动刷新页面
   const worksGenerating = works.filter((w) => ['generating', 'running', 'queued'].includes(w.status)).length;
   useEffect(() => {
@@ -237,14 +253,15 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
     return () => clearInterval(t);
   }, [worksGenerating, refreshWorks]);
 
-  // 作品集不分类：Agent 项目与各类型作品按更新时间倒序铺成一条流
+  // 作品集不分类：Agent 项目、导演台工程与各类型作品按更新时间倒序铺成一条流
   const feed = [
     ...agentProjects.map((p) => ({ kind: 'project', at: p.updatedAt || 0, project: p })),
+    ...directorProjects.map((p) => ({ kind: 'project', at: p.updatedAt || 0, project: p })),
     ...works.map((w) => ({ kind: 'work', at: w.updated_at || 0, work: w })),
   ].sort((a, b) => b.at - a.at);
 
-  // 作品集首屏：项目 + Agent 项目 + 作品都还没回来时显示骨架；轮询刷新时不闪骨架
-  const listLoading = loading || (isPortfolio && (agentLoading || worksLoading) && !feed.length);
+  // 作品集首屏：项目 + Agent 项目 + 导演台工程 + 作品都还没回来时显示骨架；轮询刷新时不闪骨架
+  const listLoading = loading || (isPortfolio && (agentLoading || directorLoading || worksLoading) && !feed.length);
 
   const running = projects.filter((p) => p.status === 'running').length;
   const assets = projects.reduce((n, p) => n + (p.assetCount || 0), 0);
@@ -502,7 +519,7 @@ export default function ProjectsPage({ onOpen, type = '', showTypeFilter = false
         <div className="flex items-center justify-between gap-3">
           <h2 className="m-0 text-[13px] font-semibold text-[var(--fg-2)]">{isPortfolio ? '全部作品' : '最近项目'}</h2>
           <span className="text-[11px] text-[var(--fg-4)]">
-            {isPortfolio ? '已加载 ' + feed.length + ' / ' + ((worksTotal || 0) + agentProjects.length) + ' 件' : '已加载 ' + projects.length + ' / ' + (meta.total || '—')}
+            {isPortfolio ? '已加载 ' + feed.length + ' / ' + ((worksTotal || 0) + agentProjects.length + directorProjects.length) + ' 件' : '已加载 ' + projects.length + ' / ' + (meta.total || '—')}
           </span>
         </div>
 

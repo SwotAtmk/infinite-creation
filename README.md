@@ -320,6 +320,7 @@ git clone https://github.com/happymy/MinimaxH3-7900xtx.git
 
 - 感谢开发者[taoxiangyoushu](https://github.com/taoxiangyoushu)为此项目做出的贡献，接入了图生视频+首尾帧的工作流模式并修复了部分bug
 - 感谢开发者 [happymy](https://github.com/happymy) 为此项目提供了AMD+GGUF适配的解决方案以及解决项目中存在的部分bug；AMD 平台推荐的 [plan3 环境](https://github.com/happymy/MinimaxH3-7900xtx/tree/master/plan3)（GGUF + HyperFlow，7900 XTX 最新优化）同样出自其手，项目内置的 11 条 `plan3 ·` 规格即改编自该仓库
+- 感谢开发者 [hxzpily2](https://github.com/hxzpily2) 为项目中的3D导演台功能做出了贡献
 - 感谢以下开发者为项目做出的贡献：[thrasher824](https://github.com/thrasher824)、[remiliakui](https://github.com/remiliakui)、[ghshhf](https://github.com/ghshhf)、[binonxia](https://github.com/binonxia)、[anupamme](https://github.com/anupamme)
 
 ## Star 历史

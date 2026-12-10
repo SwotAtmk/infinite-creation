@@ -306,6 +306,7 @@ My Bilibili：[https://space.bilibili.com/384196392?spm_id_from=333.1007.0.0](ht
 
 - Thank you to the developer [taoxiangyoushu](https://github.com/taoxiangyoushu) for their contribution to this project. They have integrated the workflow mode of Tusense video + first and last frames and fixed some bugs
 - Thanks to developer [happymy](https://github.com/happymy) for providing the AMD + GGUF adaptation solution and fixing some bugs in the project. The recommended [plan3 environment](https://github.com/happymy/MinimaxH3-7900xtx/tree/master/plan3) for AMD (GGUF + HyperFlow, the latest optimisation for 7900 XTX) is also theirs; the 11 `plan3 ·` specs bundled here are adapted from that repository.
+- Thank you to the developer [hxzpily2](https://github.com/hxzpily2) for their contributions to the 3D director console feature in the project
 - We would like to express our gratitude to the following developers for their contributions to the project: [thrasher824](https://github.com/thrasher824)、[remiliakui](https://github.com/remiliakui)、[ghshhf](https://github.com/ghshhf), [binonxia](https://github.com/binonxia), [anupamme](https://github.com/anupamme)
 
 ## Star History

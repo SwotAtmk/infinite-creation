@@ -5,8 +5,6 @@ node_modules
 **/node_modules
 .next
 .next-*
-.next-studio.stale-*
-studio/dist
 data
 logs
 config.json

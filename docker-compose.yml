@@ -7,11 +7,7 @@ name: infinite-creation
 #   # .env 保持 DB_MODE=postgres、COMPOSE_PROFILES=postgres，并修改 POSTGRES_PASSWORD
 #   cp config.example.json config.json
 #   docker compose up -d --build
-#   打开 http://localhost:${WEB_PORT:-4710}
-#
-# Web 入口二选一（只起一个 web 进程）：
-#   WEB_MODE=studio   Studio 页面（默认）
-#   WEB_MODE=classic  经典 Next 页面（同一个 web 进程反代）
+#   打开 http://localhost:${WEB_PORT:-4600}
 #
 # SQLite（单机 / 试用）：
 #   cp .env.docker.example .env
@@ -23,6 +19,9 @@ name: infinite-creation
 #   数据库：./data/ic.db
 #
 # 两种模式共用同一份 ./data 挂载：媒体在 ./data/projects/<项目ID>/。
+#
+# 架构说明：Studio UI 已并入 Next.js，app 一个服务同时提供页面、API 与
+# WebSocket（单端口），不再需要独立的静态站/反代进程。
 
 services:
   db:
@@ -50,9 +49,8 @@ services:
     environment:
       NODE_ENV: production
       NODE_OPTIONS: --max-old-space-size=8192
-      PORT: "4610"
+      PORT: "4600"
       HOST: "0.0.0.0"
-      NEXT_DIST_DIR: .next-studio
       # DB_MODE=postgres / sqlite；IC_DB 优先于 DATABASE_URL
       IC_DB: ${DB_MODE:-postgres}
       DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-ic}:${POSTGRES_PASSWORD:-change-me-please}@db:5432/${POSTGRES_DB:-infinite_creation}}
@@ -60,6 +58,8 @@ services:
       IC_MEDIA_DIR: /data/projects
       IC_CONFIG: /data/config.json
       TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${WEB_PORT:-4600}:4600"
     volumes:
       - ./data:/data
       - type: bind
@@ -70,7 +70,7 @@ services:
       - "host.docker.internal:host-gateway"
     shm_size: "1gb"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4610/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4600/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -81,23 +81,6 @@ services:
         required: false
     restart: unless-stopped
     stop_grace_period: 30s
-
-  web:
-    image: infinite-creation-app
-    pull_policy: never
-    command: ["node", "scripts/serve-web.mjs"]
-    environment:
-      NODE_ENV: production
-      PORT: "4710"
-      WEB_MODE: ${WEB_MODE:-studio}
-      STUDIO_BACKEND: http://app:4610
-      TZ: ${TZ:-Asia/Shanghai}
-    ports:
-      - "${WEB_PORT:-4710}:4710"
-    depends_on:
-      app:
-        condition: service_healthy
-    restart: unless-stopped
 
 volumes:
   pgdata:

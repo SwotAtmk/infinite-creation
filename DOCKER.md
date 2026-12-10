@@ -41,18 +41,10 @@ docker compose up -d --build
 
 会启动：
 
-- `db`：PostgreSQL 16，数据在 Docker volume `pgdata`
-- `app`：后端 + Agent，端口 4610（只在容器网络内）
-- `web`：唯一的 Web 入口，端口 4710（对外）
+- `db`：PostgreSQL 16，数据在 Docker volume `pgdata`（PostgreSQL 模式）
+- `app`：唯一的服务，Next.js 同时提供 Studio 页面、API 与 WebSocket，单端口 `${WEB_PORT:-4600}`（对外）
 
-打开：<http://localhost:4710>
-
-`WEB_MODE` 决定这个 Web 入口显示哪个页面，只启动一个进程：
-
-```dotenv
-WEB_MODE=studio    # Studio 页面（默认）
-WEB_MODE=classic   # 经典 Next 页面
-```
+打开：<http://localhost:4600>
 
 ### SQLite（单机 / 试用）
 
@@ -70,7 +62,7 @@ POSTGRES_PASSWORD=
 docker compose up -d --build
 ```
 
-此时只启动 `app` 和 `web`，不启动 `db`。
+此时只启动 `app`，不启动 `db`。
 
 数据文件：
 
@@ -178,13 +170,12 @@ docker compose up -d
 ```bash
 docker compose ps
 docker compose logs -f app
-docker compose logs -f web
 ```
 
 健康检查：
 
 ```bash
-curl http://localhost:4710/api/health
+curl http://localhost:4600/api/health
 ```
 
-Web 入口由 app 镜像内的轻量服务器（`scripts/serve-web.mjs`）提供：`WEB_MODE=studio` 时托管 Studio 静态文件并代理 `/api`、`/files`、`/ws`；`WEB_MODE=classic` 时把全部请求反代到后端经典页面。不包含 ComfyUI、LLM、RunningHub 等模型/推理服务，这些都在 `config.json` 里配置外部地址。
+页面、API 与 WebSocket 由 app 内的 Next.js（`server.js`）直接提供，单端口 4600。不包含 ComfyUI、LLM、RunningHub 等模型/推理服务，这些都在 `config.json` 里配置外部地址。

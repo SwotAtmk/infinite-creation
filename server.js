@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import next from 'next';
 import { WebSocketServer } from 'ws';
-import { PROJECTS_DIR, ensureDirs, loadConfig, Workflows, DEFAULT_SPECS, logger, startupCleanup, maskComfyBaseUrl } from './lib/core/index.js';
+import { PROJECTS_DIR, ensureDirs, loadConfig, Workflows, DEFAULT_SPECS, logger, startupCleanup, maskComfyBaseUrl, recordLaunch } from './lib/core/index.js';
 import { scanSkills } from './lib/agent/index.js';
 import { setBroadcaster } from './lib/ws.js';
 import { startScheduler } from './lib/core/scheduler.js';
@@ -22,16 +22,19 @@ const handle = app.getRequestHandler();
 // 启动时注册默认工作流 + 扫描技能
 ensureDirs();
 startupCleanup();
+// 记录启动时间节点：首次启动写 firstLaunchAt，之后累加 launchCount（前端据此在每次启动后弹一次问卷）
+const launchState = recordLaunch();
+logger.info('启动记录：首次启动 ' + launchState.firstLaunchAt + '，累计第 ' + launchState.launchCount + ' 次启动');
 // RunningHub 渲染公平队列：进程内调度器（本地 ComfyUI 模式不启用，见 scheduler.queueEnabled）
 startScheduler();
-// 清理已被改名/删除的陈旧工作流记录：upsert 按 name 匹配，改名后会留下孤儿行（下拉出现重复选项），
-// 先按当前 DEFAULT_SPECS 的名称集合剔除不在其中的记录，再注册，保证列表与规格一致。
+// 清理已被改名/删除的「内置」工作流记录：upsert 按 name 匹配，内置工作流改名后会留下孤儿行
+//（下拉出现重复选项）。仅清理 builtin 记录（spec.builtin !== false），自定义工作流（builtin=false）跨重启保留。
 const validWorkflowNames = new Set(DEFAULT_SPECS.map((s) => s.name));
 for (const w of Workflows.list()) {
-  if (!validWorkflowNames.has(w.name)) Workflows.remove(w.id);
+  if (w.spec?.builtin !== false && !validWorkflowNames.has(w.name)) Workflows.remove(w.id);
 }
 for (const spec of DEFAULT_SPECS) {
-  Workflows.upsert({ name: spec.name, kind: spec.kind, sourceFile: spec.sourceFile, spec, status: 'active' });
+  Workflows.upsert({ name: spec.name, kind: spec.kind, sourceFile: spec.sourceFile, spec: { ...spec, builtin: true }, status: 'active' });
 }
 const skills = scanSkills();
 logger.info('启动：注册工作流 ' + DEFAULT_SPECS.length + ' 个，技能 ' + skills.length + ' 个');

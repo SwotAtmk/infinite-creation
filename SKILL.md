@@ -48,11 +48,10 @@ pnpm install            # 自动构建 Agent 内核（首次较慢，需 bun）
 pnpm run install:skills # 可选：拉取 MiniMax-H3 官方技能（仓库已含离线快照）
 
 cp config.example.json config.json   # 填 llm.apiKey 与 comfyui.baseUrl
-pnpm run dev                          # 前台启动 Studio（后端 4610 + 前端 4710，实时日志），打开 http://127.0.0.1:4710
-pnpm run dev:background               # 后台启动 Studio（日志写入 logs/ 与 studio/logs/）
-pnpm run dev:classic                  # 经典界面：单端口 4600，打开 http://127.0.0.1:4600
+pnpm run dev                          # 开发调试：前台启动统一服务（端口 4600，实时日志），打开 http://127.0.0.1:4600
+./start-studio-prod.sh                # 日常使用：生产一键启动（Windows：start-studio-prod.bat），打开 http://127.0.0.1:4710
 pnpm test                             # 单元测试
-curl http://127.0.0.1:4610/api/health # 期望 {"ok":true}
+curl http://127.0.0.1:4610/api/health # 期望 {"ok":true}（start-studio-prod 启动后的后端）
 ```
 
 ### 常见问题
@@ -78,8 +77,8 @@ curl http://127.0.0.1:4610/api/health # 期望 {"ok":true}
 分步约定（与 `skills/novel-to-video/SKILL.md` 一致）：
 
 1. **剧本/大纲**：输入小说或想法 → 产出 title/logline/characters/scenes/props/storyboard 大纲 JSON。
-2. **一致性锚点**：`bible.md`（每个角色唯一外貌/配色/声音 + 衣橱）+ `style.md`（统一画风/光线/色调/镜头语言）。
-3. **资产生成**：先加载 `image-prompt-writing` 写图片提示词、`tts-voice-design` 写音色参数，再统一批量提交（文生图人物/场景/道具，图生图换装/年龄变体，TTS 音色）。
+2. **一致性锚点**：`bible.md`（每个角色唯一外貌/配色/声音；默认一套着装，仅换装事件后补记新一套）+ `style.md`（统一画风/光线/色调/镜头语言）。
+3. **资产生成**：先加载 `image-prompt-writing` 写图片提示词、`tts-voice-design` 写音色参数，再统一批量提交（文生图人物/场景/道具；仅确有换装事件/时间跳跃时才生成服装/年龄变体，避免冗余素材；TTS 音色）。
 4. **分镜脚本**：加载 `story-pipeline-cn` 按「长镜头聚合」拆分（同一场景连续动作+多句对白合并，禁止一句一镜），字段含景别/运镜/光线/画面/对白/sub_shots 时间轴。
 5. **视频提示词**：加载 `h3-prompt-writing`，逐镜写 `__MINIMAX_H3_REF_N__` 参考标签 + 英文平铺提示词，再整章批量生成。
 6. **自审重试**：逐镜自审、失败重试。

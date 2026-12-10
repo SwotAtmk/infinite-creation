@@ -1,6 +1,2 @@
-packages:
-  - studio
-
 allowBuilds:
-  '@heroui/shared-utils': true
-  esbuild: true
+  esbuild: set this to true or false

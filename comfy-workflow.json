@@ -1,0 +1,27 @@
+{
+  "1": {
+    "class_type": "MiniMaxH3EasyMediaLoader",
+    "inputs": {
+      "media_state": "{\"images\": [], \"videos\": [], \"audios\": []}"
+    }
+  },
+  "2": {
+    "class_type": "SP8EasyGenerateVideo",
+    "inputs": {
+      "media_bundle": [
+        "1",
+        0
+      ],
+      "prompt": "清晨山间，云雾缓缓流动，伴有风声和鸟鸣，无字幕。",
+      "aspect_ratio": "16:9",
+      "duration": 15,
+      "steps": 20,
+      "seed": 42,
+      "lora_name": "none",
+      "lora_strength": 1.0,
+      "ref_image_size": "match",
+      "upscale": "none",
+      "attention_backend": "basic"
+    }
+  }
+}

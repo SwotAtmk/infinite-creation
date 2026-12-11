@@ -588,6 +588,23 @@ export default function SettingsPage({ onBack, publicMode = false }) {
                       </Button>
                     </div>
                   </Field>
+                  <Field
+                    label="API Key（可选）"
+                    hint={
+                      <span>
+                        原始 ComfyUI 接口若开启了鉴权，在此填写 API_KEY；填写后所有请求携带{' '}
+                        <code className="font-mono text-[11px]">Authorization: Bearer &lt;API_KEY&gt;</code>{' '}
+                        请求头。
+                      </span>
+                    }
+                  >
+                    <Input
+                      type="password"
+                      value={cfg.comfyui.apiKey || ''}
+                      onChange={(e) => setCfg({ ...cfg, comfyui: { ...cfg.comfyui, apiKey: e.target.value } })}
+                      placeholder="非必填，留空则不授权"
+                    />
+                  </Field>
                   <TestResult text={test} />
                 </>
               ) : (

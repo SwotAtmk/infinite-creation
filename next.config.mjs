@@ -9,6 +9,10 @@ const nextConfig = {
   // 多实例（如 Studio 后端与经典后端同时运行）时用独立的构建目录，避免两个 Next dev
   // 共用 .next 互相覆盖路由产物（表现为 /api/* 间歇性 404/500）。
   distDir: process.env.NEXT_DIST_DIR || '.next',
+  // 开发模式给静态资源加进程级前缀：chunk 文件名无 hash，浏览器会长期复用旧 JS
+  //（曾导致导出格式改动死活不生效）。前缀随服务重启变化，浏览器必然重新拉取；
+  // server.js 负责剥离 /__v/<ts> 前缀再交给 Next。
+  assetPrefix: process.env.NODE_ENV !== 'production' ? `/__v/${Date.now()}` : '',
   // 服务端专用依赖不做 webpack 打包，直接走 Node 原生加载（node:sqlite 等 node: 前缀模块本就自动 external）
   serverExternalPackages: ['adm-zip', 'sharp'],
   // sharp 是 openclaude 里「可选」的图片处理依赖（本项目已禁用对应工具，运行时实际用不到），
@@ -23,6 +27,10 @@ const nextConfig = {
     if (dev) {
       config.watchOptions = {
         ...(config.watchOptions || {}),
+        // 轮询监听：本机 inotify 实例句柄有限（/proc 里几乎没有 watch fd），
+        // 默认事件监听收不到改动，表现为改了代码页面/chunk 不更新，必须重启才生效。
+        poll: 1000,
+        aggregateTimeout: 300,
         // 启动耗时大头在这里：Next dev 会把监听到的目录先完整扫一遍（Windows 上尤其慢）。
         // vendor/ 有 4.2 万个文件（openclaude SDK 的整套源码与依赖），是 data/ 的 5 倍以上，
         // 之前只忽略了 vendor/openclaude/node_modules，导致冷启动卡在 app.prepare() 里约 2 分钟。

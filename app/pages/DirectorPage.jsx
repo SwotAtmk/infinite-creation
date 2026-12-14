@@ -13,6 +13,8 @@ import {
 } from '../../lib/director/constants.js';
 import { CHARACTER_COLORS } from '../../lib/core/shot-grid.js';
 import { MountSync, MOUNT_SOCKETS, MOUNT_SOCKET_LABELS } from '../../lib/director/mounts.js';
+// 静态 import：以前用 await import() 会生成独立 chunk，浏览器可能缓存旧版导致导出格式改动不生效
+import { Exporter } from '../../lib/director/exporter.js';
 const mountSync = new MountSync();
 
 // 姿态预设中文名（reveric 22 预设）
@@ -125,9 +127,26 @@ export default function DirectorPage() {
   const [exportRes, setExportRes] = useState('360p'); // 导出分辨率：360p / 480p
   const [exportRatio, setExportRatio] = useState('16:9'); // 导出画幅：16:9 横屏 / 9:16 竖屏
   const [exportMode, setExportMode] = useState('color'); // 导出模式：color 常规 / depth 深度灰度
-  const [exportFps, setExportFps] = useState('6'); // 导出帧率（帧/秒）：6 / 12 / 24；场景 24fps 时按比例抽样
+  const [exportFps, setExportFps] = useState('12'); // 导出帧率（帧/秒）：6 / 12 / 24；场景 24fps 时按比例抽样
   const [exportPreviewOpen, setExportPreviewOpen] = useState(false); // 导出预演设置弹框
   const [loading, setLoading] = useState(true);
+
+  // 开发自动更新：轮询服务版本，服务重启（代码变更）后自动 reload。
+  // 放 useEffect 而不是 layout 的 script：dangerouslySetInnerHTML 的 script 在 hydration 时会被替换、不执行。
+  useEffect(() => {
+    if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+    let v = null;
+    const timer = setInterval(async () => {
+      try {
+        const r = await fetch('/api/dev-version', { cache: 'no-store' });
+        const d = await r.json();
+        if (!d?.version) return;
+        if (v === null) { v = d.version; return; }
+        if (d.version !== v) location.reload();
+      } catch { /* 服务重启期间连接失败，忽略 */ }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, []);
 
   // 初始化场景
   useEffect(() => {
@@ -555,6 +574,35 @@ export default function DirectorPage() {
     setDoc({ ...docRef.current });
     markDirty();
     syncFrame(currentFrame);
+  }
+
+  // 改总帧数（时间轴长度）：钳制 24-720，并同步收缩越界的切镜/运镜/路径帧范围，
+  // 避免「运镜到 120 帧但进度条只到 69」这类对不上的情况
+  function updateDuration(v) {
+    const d = docRef.current;
+    const dur = Math.max(24, Math.min(720, Math.round(Number(v) || 96)));
+    if (d.duration_frames === dur) return;
+    pushUndo();
+    d.duration_frames = dur;
+    // 切镜：end_frame 收缩到新片尾，end <= frame 的段丢弃
+    d.camera_cuts = (d.camera_cuts || [])
+      .map(c => { const end = Math.min(c.end_frame ?? dur, dur); return end > c.frame ? { ...c, end_frame: end } : null; })
+      .filter(Boolean)
+      .sort((a, b) => a.frame - b.frame);
+    // 运镜：整体收进 [0, dur]，长度至少 1 帧
+    d.camera_moves = (d.camera_moves || []).map(m => {
+      const start = Math.max(0, Math.min(m.start_frame, dur - 1));
+      const end = Math.max(start + 1, Math.min(m.end_frame, dur));
+      return { ...m, start_frame: start, end_frame: end };
+    });
+    // 行动路径：收进 [0, dur]
+    d.motion_paths = (d.motion_paths || []).map(p => ({ ...p,
+      start_frame: Math.max(0, Math.min(p.start_frame, dur)),
+      end_frame: Math.max(p.start_frame, Math.min(p.end_frame, dur)) }));
+    setDoc({ ...d });
+    markDirty();
+    if (currentFrame > dur) setCurrentFrame(dur);
+    syncFrame(Math.min(currentFrame, dur));
   }
 
   // 时间轴拖动运镜：拖条身平移整段、拖左右端改时长。一次拖动只记一次撤销。
@@ -1019,9 +1067,14 @@ export default function DirectorPage() {
 
   // 导出静帧（记入导出版本历史）
   async function exportFrame() {
-    const { Exporter } = await import('../../lib/director/exporter.js');
     const scene = sceneRef.current;
-    const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera);
+    // 导出自动进入机位预览：画面 = 导演台机位视角（切镜跟随），导出完自动退出
+    const autoPreview = !cameraPreview;
+    if (autoPreview) toggleCameraPreview(true);
+    // getCamera：导出每帧前动态取当前机位——切镜后 active/renderCamera 会变，
+    // 未开机位预览时回退到激活机位（导出应跟随镜头段，而非编辑视角）
+    const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera,
+      () => scene.renderCamera || camMgrRef.current?.activeCamera?._three || scene.camera);
     const depth = exportMode === 'depth';
     const gizmos = camMgrRef.current?.gizmoGroup;
     let blob = null;
@@ -1029,6 +1082,7 @@ export default function DirectorPage() {
     try {
       blob = await exporter.exportFrame(currentFrame, RESOLUTIONS[exportRes]?.[exportRatio], depth);
     } finally {
+      if (autoPreview) toggleCameraPreview(false); // 自动进入的预览，导出后退出
       if (gizmos) gizmos.visible = !cameraPreview;
     }
     const d = docRef.current;
@@ -1046,15 +1100,30 @@ export default function DirectorPage() {
     downloadBlob(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' }), 'director-project.json');
   }
 
-  // 导出预演视频：按导出帧率抽样场景帧（场景 24fps、导出 6fps → 每 4 帧取 1 帧），MediaRecorder 录制
-  // fpsOverride: 导出帧率（帧/秒），缺省 6
-  async function exportPreviewVideo(fpsOverride = 6) {
+  // 服务端转码：浏览器 MediaRecorder 录到的可能是 webm/vp9（Chromium 系没有 H.264 编码器，
+  // 「video/mp4」也只是 VP9 套壳，播放器认不出成 webm）。上传服务端 ffmpeg 统一转真 H.264 MP4。
+  async function convertPreviewToMp4(blob, fps) {
+    setExportProgress('转码 MP4…');
+    const res = await fetch('/api/director/convert-video?fps=' + encodeURIComponent(fps || 24), {
+      method: 'POST',
+      body: blob,
+      headers: { 'Content-Type': blob?.type || 'video/webm' },
+    });
+    if (!res.ok) throw new Error('服务端转码失败（HTTP ' + res.status + '）');
+    return await res.blob();
+  }
+
+  // 导出预演视频：按导出帧率抽样场景帧（场景 24fps、导出 12fps → 每 2 帧取 1 帧），MediaRecorder 录制
+  // fpsOverride: 导出帧率（帧/秒），缺省 12
+  async function exportPreviewVideo(fpsOverride = 12) {
     if (exportingVideo) return;
-    const { Exporter } = await import('../../lib/director/exporter.js');
     const scene = sceneRef.current;
     const d = docRef.current;
     if (!scene || !d) return;
     if (playing) togglePlay(); // 先暂停播放，避免动画循环与导出争抢渲染
+    // 导出自动进入机位预览：画面 = 导演台机位视角（切镜跟随），导出完自动退出
+    const autoPreview = !cameraPreview;
+    if (autoPreview) toggleCameraPreview(true);
     const fps = Number(fpsOverride) || 6;
     const sceneFps = d.fps || 24;
     const total = Math.max(1, Math.ceil((d.duration_frames || 96) / (sceneFps / fps)));
@@ -1064,10 +1133,11 @@ export default function DirectorPage() {
     const gizmos = camMgrRef.current?.gizmoGroup;
     if (gizmos) gizmos.visible = false; // 导出成品不出现相机模型/视场锥
     try {
-      const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera);
+      const exporter = new Exporter(scene.renderer, scene.scene, scene.renderCamera || scene.camera,
+        () => scene.renderCamera || camMgrRef.current?.activeCamera?._three || scene.camera);
       const depth = exportMode === 'depth';
       const res = RESOLUTIONS[exportRes]?.[exportRatio];
-      const blob = depth
+      const raw = depth
         ? await exporter.exportDepthPreview(d, fps,
             (f, total) => setExportProgress(f + '/' + total),
             (f) => syncFrame(f, true),
@@ -1076,18 +1146,20 @@ export default function DirectorPage() {
             (f, total) => setExportProgress(f + '/' + total),
             (f) => syncFrame(f, true),
             res);
+      // 浏览器录的可能是 webm/vp9：统一服务端转码为真 H.264 MP4 再下载（带导出 fps 修正元数据）
+      const mp4Blob = await convertPreviewToMp4(raw, fps);
       d.exports = d.exports || [];
       const n = d.exports.length + 1;
       const fpsTag = fps + 'fps';
       d.exports.push({ kind: 'preview', frame: 0, savedAt: new Date().toISOString(), name: `预演 v${n}（${exportRes}·${exportRatio}·${fpsTag}·${depth ? 'depth' : '常规'}）` });
       markDirty();
-      const ext = blob.type === 'video/mp4' ? 'mp4' : 'webm';
-      downloadBlob(blob, `director-preview-v${n}-${exportRes}-${exportRatio}-${fpsTag}-${depth ? 'depth' : 'color'}.${ext}`);
+      downloadBlob(mp4Blob, `director-preview-v${n}-${exportRes}-${exportRatio}-${fpsTag}-${depth ? 'depth' : 'color'}.mp4`);
     } catch (e) {
       toast.error('导出失败：' + e.message);
     } finally {
       scene.setSelectionVisible(!cameraPreview); // 预览开着则保持隐藏
       if (gizmos) gizmos.visible = !cameraPreview; // 恢复相机 gizmo（预览开着则保持隐藏）
+      if (autoPreview) toggleCameraPreview(false); // 自动进入的预览，导出后退出
       setExportingVideo(false);
       setExportProgress('');
     }
@@ -1412,8 +1484,8 @@ export default function DirectorPage() {
                 onClick={() => loadDemo('yoga')}>两人瑜伽</button>
               <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-white/[0.06]"
                 onClick={() => loadDemo('waypoints')}>寻路 Demo</button>
-              <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-white/[0.06]"
-                onClick={() => loadDemo('camerapath')} title="镜头沿寻路点飞行：俯瞰 → 环绕 → 近景">镜头寻路 Demo</button>
+              <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-default-100"
+                onClick={() => loadDemo('camerapath')} title="环绕主镜头 → 近景特写（推/升/跟）">镜头寻路 Demo</button>
             </div>
           )}
         </div>
@@ -1682,8 +1754,9 @@ export default function DirectorPage() {
             <div className="flex items-center gap-2 mb-2">
               <Button size="sm" variant="flat" onClick={togglePlay}>{playing ? '暂停' : '播放'}</Button>
               <Button size="sm" variant="flat" color="primary" onClick={recordCurrentKeyframe} title="记录选中对象在当前帧的值（角色=姿态/道具=位置/相机=焦距）">记录关键帧</Button>
-              <span className="text-sm text-[var(--fg-3)]">帧 {currentFrame} / {doc?.duration_frames || 96}</span>
-              <span className="text-[10px] text-[var(--fg-4)] whitespace-nowrap">运镜条：拖中间移动 · 拖两端改时长</span>
+              <span className="text-sm text-default-500">帧 {currentFrame} / {doc?.duration_frames || 96}</span>
+              <NumberField className="w-24 shrink-0" label="总帧数" value={doc?.duration_frames || 96} onCommit={v => updateDuration(v)} />
+              <span className="text-[10px] text-default-400 whitespace-nowrap">运镜条：拖中间移动 · 拖两端改时长</span>
               <input type="range" min={0} max={doc?.duration_frames || 96} value={currentFrame}
                 onChange={e => onFrameChange(parseInt(e.target.value))}
                 className="flex-1 accent-[#22D3EE]" />
@@ -3080,3 +3153,5 @@ function PathDetail({ path, objects, duration, onUpdate, onDelete, onPickWaypoin
     </div>
   );
 }
+
+

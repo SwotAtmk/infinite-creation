@@ -13,6 +13,8 @@ import { startScheduler } from './lib/core/scheduler.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dev = process.env.NODE_ENV !== 'production';
+// 本次进程的构建版本：注入到 HTML 的 chunk URL，强制浏览器在服务重启后重新拉取 chunk
+const BOOT_VER = Date.now();
 const app = next({ dev, dir: __dirname });
 const handle = app.getRequestHandler();
 
@@ -57,8 +59,8 @@ function serveFile(res, req, abs) {
     const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Accept-Ranges': 'bytes',
-      // index.html 不缓存：否则重新构建前端后仍引用已删除的旧 hash 资源
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+      // 开发模式一律不缓存：chunk URL 无 hash，缓存会让浏览器复用旧 JS（改了导出格式却仍走旧代码）
+      'Cache-Control': 'no-store, must-revalidate',
     };
     const range = req.headers.range;
     if (range) {
@@ -142,6 +144,12 @@ app.prepare().then(() => {
       if (safe && !safe.startsWith('..') && !path.isAbsolute(safe) && serveFile(res, req, abs)) return;
       res.writeHead(404).end();
       return;
+    }
+    // 开发模式：next.config 的 assetPrefix 给静态资源加了 /__v/<ts> 前缀（防浏览器复用旧 chunk），
+    // 这里剥掉前缀再交给 Next 处理。
+    if (dev && url.pathname.startsWith('/__v/')) {
+      const m = url.pathname.match(/^\/__v\/[^/]+(\/.*)$/);
+      if (m) req.url = m[1] + (url.search || '');
     }
     handle(req, res);
     };

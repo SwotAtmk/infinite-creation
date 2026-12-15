@@ -10,6 +10,8 @@
 </div>
 
 <p align="center">
+  <a href="https://tx3247.t.taoxiangyoushu.com/infinite-creation"><strong>在线预览</strong></a>
+  ·
   <a href="#快速开始"><strong>快速开始</strong></a>
   ·
   <a href="docs/technical.md">技术文档</a>
@@ -336,6 +338,26 @@ git clone https://github.com/happymy/MinimaxH3-7900xtx.git
 ## 反馈建议
 
 使用中遇到问题、发现 Bug，或有想要的新功能，欢迎填写 [infinite-creation 无限创作项目需求 & 反馈建议收集表](https://docs.qq.com/form/page/DUGZ6ekNsQ1pma2Zs)，也可以直接在 [GitHub Issues](https://github.com/SwotAtmk/infinite-creation/issues) 反馈。
+
+## 开源版与商业版功能对比
+
+开源版已覆盖小说/剧本 → 成片的全链路自动化创作；商业版在开源版基础上，额外提供面向商业场景的增值能力：
+
+| 功能 | 开源版 | 商业版 |
+|---|---|---|
+| 小说/剧本 → 成片全链路自动生成 | ✅ | ✅ |
+| 本地模型（Qwen-Image / MiniMax H3） | ✅ | ✅ |
+| 无限视频时长 · 自动分镜 · 分镜级审查 | ✅ | ✅ |
+| 人物一致性 · 技能系统 · 断点续跑 | ✅ | ✅ |
+| 自动字幕 · 背景音乐 · 无限・秩影 | ✅ | ✅ |
+| 外部 Agent 运行时 · 3D导演台 | ✅ | ✅ |
+| 并行任务 | — | ✅ |
+| 广告营销 | — | ✅ |
+| AI营销图片 | — | ✅ |
+| 百变试衣间 | — | ✅ |
+| AI视频复刻 | — | ✅ |
+
+> 商业版功能持续迭代中，具体能力与授权方式请通过[商用申请](#商用申请)联系。
 
 ## 许可证与商用授权
 

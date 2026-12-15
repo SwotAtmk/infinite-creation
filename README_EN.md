@@ -10,6 +10,8 @@ Upload a novel or script and generate films of any length locally — unattended
 </div>
 
 <p align="center">
+  <a href="https://tx3247.t.taoxiangyoushu.com/infinite-creation"><strong>Live Preview</strong></a>
+  ·
   <a href="#quick-start"><strong>Quick Start</strong></a>
   ·
   <a href="docs/technical_EN.md">Technical Docs</a>
@@ -322,6 +324,26 @@ My Bilibili：[https://space.bilibili.com/384196392?spm_id_from=333.1007.0.0](ht
 ## Feedback
 
 If you run into problems, find bugs, or want new features, please fill in the [infinite-creation Requirements & Feedback Survey](https://docs.qq.com/form/page/DUGZ6ekNsQ1pma2Zs), or open a [GitHub Issue](https://github.com/SwotAtmk/infinite-creation/issues).
+
+## Open Source vs. Commercial Edition
+
+The open-source edition already covers the full pipeline from novel/script to finished film; the commercial edition adds business-oriented capabilities on top:
+
+| Feature | Open Source | Commercial |
+|---|---|---|
+| Full-pipeline automatic generation (novel/script → film) | ✅ | ✅ |
+| Local models (Qwen-Image / MiniMax H3) | ✅ | ✅ |
+| Unlimited video length · auto storyboard · shot-level review | ✅ | ✅ |
+| Character consistency · skill system · resume from checkpoint | ✅ | ✅ |
+| Auto subtitles · background music · Rank Shadow | ✅ | ✅ |
+| External agent runtime · 3D director console | ✅ | ✅ |
+| Concurrent tasks | — | ✅ |
+| Advertising marketing | — | ✅ |
+| AI marketing images | — | ✅ |
+| Virtual try-on / wardrobe | — | ✅ |
+| Video replication | — | ✅ |
+
+> Commercial features are continuously evolving. For details and licensing, contact us via [Commercial Licensing Requests](#commercial-licensing-requests).
 
 ## License & Commercial Use
 

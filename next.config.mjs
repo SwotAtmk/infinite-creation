@@ -22,8 +22,9 @@ const nextConfig = {
   // 可选依赖的 require()，找不到就每次编译刷一轮 "Module not found"。这里把 sharp 及 @img/* 显式
   // external 成运行时 require：缺包时 sharp 自带的 try/catch 兜底，且不再参与打包。
   webpack: (config, { isServer, dev }) => {
-    // studio/ 是独立前端工程（Vite + 自有 node_modules / dist）：Next dev 的 watcher
-    // 不需要扫描它，否则会反复遍历大量无关文件，拖慢路由编译。data/、logs/ 同理。
+    // 根目录的 data/、logs/ 不参与前端编译，Next dev 的 watcher 无需扫描。
+    // 注意：旧版根目录 studio/ 工程已并入 app/studio，不能再写 `**/studio/**`，
+    // 否则会连同 app/studio 下的页面与组件一起被忽略，改代码不会触发热更新。
     if (dev) {
       config.watchOptions = {
         ...(config.watchOptions || {}),
@@ -39,7 +40,6 @@ const nextConfig = {
           '**/node_modules/**',
           '**/.next/**',
           '**/.next-*/**',
-          '**/studio/**',
           '**/data/**',
           '**/logs/**',
           '**/vendor/**',

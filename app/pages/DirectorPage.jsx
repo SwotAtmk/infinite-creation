@@ -558,10 +558,12 @@ export default function DirectorPage() {
       move.motion = 'linear';
       move.target_keys = [];
     }
+    d.camera_moves = d.camera_moves || [];
     d.camera_moves.push(move);
     setSelectedMoveId(move.id); setSelectedType('move');
     if (kind === 'custom') beginCurvePick(move.id);
     markDirty();
+    setDoc({ ...d }); // 刷新左侧「已添加运镜」列表与底部时间轴运镜条
     syncFrame(currentFrame);
   }
 
@@ -719,14 +721,28 @@ export default function DirectorPage() {
 
   // 删除运镜
   function removeMove(id) {
-    pushUndo();
     const d = docRef.current;
-    if (!d) return;
+    const mv = (d?.camera_moves || []).find(m => m.id === id);
+    if (!d || !mv) return;
+    pushUndo();
     d.camera_moves = (d.camera_moves || []).filter(m => m.id !== id);
-    // 清理曲线预览线
+    // 清理曲线预览线；若正在为该运镜点选曲线，同时退出点选并移除临时线，避免残留遮罩
     pathMgrRef.current?.remove(`curve-preview-${id}`);
-    if (selectedMoveId === id) { setSelectedMoveId(null); setSelectedType(null); }
+    if (curvePick?.moveId === id) {
+      if (curvePick.tempId) pathMgrRef.current?.remove(curvePick.tempId);
+      setCurvePick(null);
+    }
+    if (selectedMoveId === id) {
+      setSelectedMoveId(null);
+      // 回到所属机位：右侧切回机位属性，左侧「已添加运镜」列表继续显示剩余运镜
+      if ((d.cameras || []).some(c => c.id === mv.camera_id)) {
+        setSelectedId(mv.camera_id); setSelectedType('camera'); sceneRef.current?.select(mv.camera_id);
+      } else {
+        setSelectedId(null); setSelectedType(null); sceneRef.current?.select(null);
+      }
+    }
     markDirty();
+    setDoc({ ...d }); // 显式刷新列表/时间轴/属性面板（不依赖撤销栈 tick 触发重渲染）
     syncFrame(currentFrame);
   }
 
@@ -1466,6 +1482,9 @@ export default function DirectorPage() {
   const selectedProp = selectedType === 'prop' ? propMgrRef.current?.get(selectedId) : null;
   const selectedCam = selectedType === 'camera' ? camMgrRef.current?.get(selectedId) : null;
   const selectedMove = selectedType === 'move' ? (doc?.camera_moves || []).find(m => m.id === selectedMoveId) : null;
+  // 左侧「运镜」tab 的当前机位：选中机位或选中某条运镜（selectedId 仍指向所属机位）时都展示「已添加运镜」列表，便于添加后直接删除
+  const moveListCamId = (selectedType === 'camera' || selectedType === 'move')
+    && (doc?.cameras || []).some(c => c.id === selectedId) ? selectedId : null;
   // 当前帧生效的镜头段机位（无段覆盖即主镜头）：非当前镜头的运镜条淡化，避免视觉混乱
   const activeShotCamId = doc
     ? (cutSegments(doc).find(c => currentFrame >= c.frame && currentFrame < c.end_frame)?.camera_id || doc.default_camera_id)
@@ -1677,11 +1696,11 @@ export default function DirectorPage() {
                 {visibleCameras.length === 0 && <div className="text-xs text-default-500">没有匹配的对象</div>}
                 {visibleCameras.map(cam => (
                   <div key={cam.id} onClick={() => selectObject(cam.id, 'camera')}
-                    className={`text-sm p-2 rounded-lg cursor-pointer ${selectedId === cam.id && selectedType === 'camera' ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'bg-default-50 hover:bg-default-200'}`}>
+                    className={`text-sm p-2 rounded-lg cursor-pointer ${moveListCamId === cam.id ? 'bg-[#22D3EE]/20 text-[#22D3EE]' : 'bg-default-50 hover:bg-default-200'}`}>
                     {cam.name || cam.id.slice(0, 8)}
                   </div>
                 ))}
-                {selectedId && selectedType === 'camera' && (
+                {moveListCamId && (
                   <div className="space-y-1">
                     <div className="text-xs text-default-500 mt-2">添加运镜到当前相机（起点＝当前帧）</div>
                     {MOVE_GROUPS.map(group => (
@@ -1690,7 +1709,7 @@ export default function DirectorPage() {
                         <div className="flex flex-wrap gap-1">
                           {MOVE_PRESETS.filter(m => m.group === group).map(m => (
                             <Chip key={m.id} variant="flat" size="sm"
-                              onClick={() => addMove(selectedId, m.id, m.subject ? (doc?.objects || []).find(o => o.kind === 'actor')?.id : undefined)}>
+                              onClick={() => addMove(moveListCamId, m.id, m.subject ? (doc?.objects || []).find(o => o.kind === 'actor')?.id : undefined)}>
                               {MOVE_LABELS[m.id] || m.id}
                             </Chip>
                           ))}
@@ -1699,10 +1718,10 @@ export default function DirectorPage() {
                     ))}
                     <div className="pt-2 border-t border-default-200">
                       <div className="text-xs text-default-500 mb-1">已添加运镜</div>
-                      {(doc?.camera_moves || []).filter(mv => mv.camera_id === selectedId).length === 0 && (
+                      {(doc?.camera_moves || []).filter(mv => mv.camera_id === moveListCamId).length === 0 && (
                         <div className="text-xs text-default-400">暂无</div>
                       )}
-                      {(doc?.camera_moves || []).filter(mv => mv.camera_id === selectedId).map(mv => (
+                      {(doc?.camera_moves || []).filter(mv => mv.camera_id === moveListCamId).map(mv => (
                         <div key={mv.id} className="flex items-center gap-1 text-xs px-1 py-0.5">
                           <span className="flex-1 truncate">{MOVE_LABELS[mv.kind] || mv.kind} · {mv.start_frame}–{mv.end_frame} 帧</span>
                           <button type="button" className="text-[#EF4444] hover:underline" onClick={() => removeMove(mv.id)}>删除</button>
@@ -2442,7 +2461,7 @@ function PropPanel({ prop, actors = [], onChange, onDelete }) {
           }} size="sm" className="w-full bg-default-50">
           <SelectItem key="">自由摆放（不挂载）</SelectItem>
           {actors.map(a => MOUNT_SOCKETS.map(s => (
-            <SelectItem key={`${a.id}|${s}`}>{a.def.name} · {MOUNT_SOCKET_LABELS[s]}</SelectItem>
+            <SelectItem key={`${a.id}|${s}`}>{a.def?.name || a.name || a.id} · {MOUNT_SOCKET_LABELS[s]}</SelectItem>
           )))}
         </Select>
         {mount && <div className="text-[11px] text-default-400 mt-1">挂载中：位置/旋转由角色骨骼决定（移动、转身、摆姿态自动跟随）；缩放仍可调整</div>}

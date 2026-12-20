@@ -14,7 +14,9 @@ const nextConfig = {
   // server.js 负责剥离 /__v/<ts> 前缀再交给 Next。
   assetPrefix: process.env.NODE_ENV !== 'production' ? `/__v/${Date.now()}` : '',
   // 服务端专用依赖不做 webpack 打包，直接走 Node 原生加载（node:sqlite 等 node: 前缀模块本就自动 external）
-  serverExternalPackages: ['adm-zip', 'sharp'],
+  // sculta-3d：WASM 引擎，内部用动态 import("node:fs/promises") 读 wasm 文件；
+  // webpack 打包后动态 import 的 node: 前缀无法解析（Cannot find module 'node:fs/promises'），必须 external。
+  serverExternalPackages: ['adm-zip', 'sharp', 'sculta-3d'],
   // sharp 是 openclaude 里「可选」的图片处理依赖（本项目已禁用对应工具，运行时实际用不到），
   // 且它只以一份不完整的嵌套安装存在于 vendor/openclaude/node_modules（缺少 @img/* 原生二进制，
   // 也不在根 node_modules 里，serverExternalPackages 按包名 external 时匹配不到）。webpack 打包时

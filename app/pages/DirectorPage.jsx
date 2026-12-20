@@ -240,6 +240,12 @@ export default function DirectorPage() {
       pathMgrRef.current.add(p);
       if (showPaths) pathMgrRef.current.show(p.id, true);
     }
+    // 自由曲线运镜：重建曲线预览线
+    for (const mv of d.camera_moves || []) {
+      if (mv.kind === 'custom' && Array.isArray(mv.points) && mv.points.length >= 2) {
+        rebuildCurvePreview(mv.id);
+      }
+    }
     // 导入/加载后容器尺寸可能已变化（初始缓冲区 800×400 与实际容器不符 → 画面拉伸变形），用实际尺寸重设
     const c = scene.canvas;
     if (c && c.clientWidth && c.clientHeight) scene.resize(c.clientWidth, c.clientHeight);
@@ -354,7 +360,8 @@ export default function DirectorPage() {
         rotation: [prop.model.quaternion.x, prop.model.quaternion.y, prop.model.quaternion.z, prop.model.quaternion.w],
         scale: [prop.model.scale.x, prop.model.scale.y, prop.model.scale.z],
         visible: prop.model.visible, color: prop.def.color || '#bdbdbd',
-        ...(prop.def.mount ? { mount: { actor_id: prop.def.mount.actor_id, socket: prop.def.mount.socket } } : {}) });
+        ...(prop.def.mount ? { mount: { actor_id: prop.def.mount.actor_id, socket: prop.def.mount.socket } } : {}),
+        ...(prop.def.model_url ? { model_url: prop.def.model_url } : {}) });
     }
     const cameras = [];
     for (const [id, cam] of camMgrRef.current?.cameras || []) {
@@ -505,6 +512,10 @@ export default function DirectorPage() {
     const def = { id, kind: 'prop', name: label + ' ' + (d.objects.filter(o => o.kind === 'prop').length + 1),
       geometry_key: geometryKey, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1],
       visible: true, color: '#bdbdbd' };
+    // 外部建模产物（sculta 场景 GLB）：geometry_key 以 prop.scene. 开头，model_url 指向项目内 GLB
+    if (String(def.geometry_key).startsWith('prop.scene.') && def.model_url) {
+      def.model_url = '/files/' + def.model_url;
+    }
     d.objects.push(def);
     await propMgrRef.current.add(def);
     setSelectedId(id); setSelectedType('prop');
@@ -538,13 +549,74 @@ export default function DirectorPage() {
     const range = clampMoveRange(d, cameraId, null, start, start + 24);
     const move = { id: crypto.randomUUID(), kind, camera_id: cameraId,
       start_frame: range.start_frame, end_frame: range.end_frame, target_id: targetId || null };
+    // 自由曲线：默认 2 个航点（相机当前位置 → 前方 3m），随后进入曲线点选模式
+    if (kind === 'custom') {
+      const cam = (d.cameras || []).find(c => c.id === cameraId);
+      const p0 = cam?.position || [3, 2, 5];
+      move.points = [p0, [p0[0], p0[1], p0[2] - 3]];
+      move.motion = 'linear';
+      move.target_keys = [];
+    }
     d.camera_moves.push(move);
     setSelectedMoveId(move.id); setSelectedType('move');
+    if (kind === 'custom') beginCurvePick(move.id);
     markDirty();
     syncFrame(currentFrame);
   }
 
-  // 更新运镜属性（起止帧 / 目标对象 / 参数方向）
+  // ── 自由曲线运镜编辑 ─────────────────────────────────────────
+  // 点选模式：在视口点击地面依次添加航点；完成时把航点写回 move.points 并重建曲线预览
+  const [curvePick, setCurvePick] = useState(null); // { moveId, points, tempId }
+  const curveDownRef = useRef(null);
+
+  function beginCurvePick(moveId) {
+    const mv = (docRef.current?.camera_moves || []).find(m => m.id === moveId);
+    if (!mv) return;
+    setCurvePick({ moveId, points: (mv.points || []).map(p => [...p]), tempId: crypto.randomUUID() });
+  }
+
+  // 曲线预览：把 move.points 画成一条青色曲线（复用 PathManager 的 tube 可视化）
+  function rebuildCurvePreview(moveId) {
+    const d = docRef.current;
+    const mv = (d?.camera_moves || []).find(m => m.id === moveId);
+    const oldId = `curve-preview-${moveId}`;
+    pathMgrRef.current?.remove(oldId);
+    if (!mv || !Array.isArray(mv.points) || mv.points.length < 2) { sceneRef.current?.render(); return; }
+    const def = { id: oldId, kind: 'waypoints', target_id: mv.camera_id, points: mv.points,
+      motion: 'linear', start: mv.points[0], end: mv.points[mv.points.length - 1],
+      start_frame: mv.start_frame, end_frame: mv.end_frame };
+    pathMgrRef.current?.add(def);
+    pathMgrRef.current?.show(oldId, true);
+    sceneRef.current?.render();
+  }
+
+  // 曲线点选完成后清理临时预览线（正式预览由 rebuildCurvePreview 重建）
+  function finishCurvePick() {
+    const cp = curvePick;
+    if (!cp) return;
+    if (cp.points.length < 2) { toast.error('至少点击 2 个航点'); return; }
+    pushUndo();
+    const d = docRef.current;
+    const mv = (d.camera_moves || []).find(m => m.id === cp.moveId);
+    if (mv) {
+      mv.points = cp.points.map(p => [...p]);
+      mv.motion = mv.motion || 'linear';
+      if (mv.target_keys && mv.target_keys.length === 0) delete mv.target_keys;
+    }
+    if (cp.tempId) pathMgrRef.current?.remove(cp.tempId);
+    setCurvePick(null);
+    rebuildCurvePreview(cp.moveId);
+    markDirty();
+    setDoc({ ...d });
+    syncFrame(currentFrame);
+  }
+
+  function cancelCurvePick() {
+    if (curvePick?.tempId) pathMgrRef.current?.remove(curvePick.tempId);
+    setCurvePick(null);
+  }
+
+  // 更新运镜属性（起止帧 / 目标对象 / 参数方向 / 曲线航点 / 运动函数）
   function updateMove(id, patch) {
     const d = docRef.current;
     const mv = (d.camera_moves || []).find(m => m.id === id);
@@ -556,6 +628,10 @@ export default function DirectorPage() {
     next.start_frame = range.start_frame;
     next.end_frame = range.end_frame;
     Object.assign(mv, next);
+    // 曲线航点变化：重建曲线预览
+    if (patch.points || patch.start_frame !== undefined || patch.end_frame !== undefined) {
+      rebuildCurvePreview(mv.id);
+    }
     // 触发重渲染：MovePanel 的帧 Input 与底部时间轴运镜条才能同步反映新帧区间
     setDoc({ ...docRef.current });
     markDirty();
@@ -646,6 +722,8 @@ export default function DirectorPage() {
     const d = docRef.current;
     if (!d) return;
     d.camera_moves = (d.camera_moves || []).filter(m => m.id !== id);
+    // 清理曲线预览线
+    pathMgrRef.current?.remove(`curve-preview-${id}`);
     if (selectedMoveId === id) { setSelectedMoveId(null); setSelectedType(null); }
     markDirty();
     syncFrame(currentFrame);
@@ -672,6 +750,10 @@ export default function DirectorPage() {
     d.camera_cuts = (d.camera_cuts || []).filter(c => c.camera_id !== id);
     if (d.default_camera_id === id) d.default_camera_id = d.cameras[0]?.id || null;
     camMgrRef.current?.remove(id);
+    // 清理该机位运镜的曲线预览线
+    for (const pid of [...(pathMgrRef.current?.paths?.keys() || [])]) {
+      if (pid.startsWith(`curve-preview-`)) pathMgrRef.current?.remove(pid);
+    }
     if (cameraPreview) { sceneRef.current.renderCamera = null; setCameraPreview(false); sceneRef.current.controls.enabled = true; setPreviewCamId(null); }
     if (camMgrRef.current?.gizmoGroup) camMgrRef.current.gizmoGroup.visible = !cameraPreview;
     setSelectedId(null); setSelectedType(null);
@@ -786,6 +868,38 @@ export default function DirectorPage() {
     setPathPick(null);
   }
 
+  // 曲线点选：视口点击地面添加航点（与寻路点选同样的交互）
+  useEffect(() => {
+    if (!curvePick) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onDown = (e) => { curveDownRef.current = [e.clientX, e.clientY]; };
+    const onClick = (e) => {
+      const down = curveDownRef.current;
+      curveDownRef.current = null;
+      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; // 拖拽转视角不算拾取
+      const scene = sceneRef.current;
+      const rect = canvas.getBoundingClientRect();
+      const ndcX = (e.clientX - rect.left) / rect.width * 2 - 1;
+      const ndcY = -((e.clientY - rect.top) / rect.height * 2 - 1);
+      const hit = scene?.pickGround?.(ndcX, ndcY, 0);
+      if (!hit) return;
+      const points = [...curvePick.points, hit];
+      // 实时预览：移除旧临时线，画新线
+      pathMgrRef.current?.remove(curvePick.tempId);
+      const def = { id: curvePick.tempId, kind: 'waypoints', target_id: 'curve-pick', points,
+        motion: 'linear', start: points[0], end: points[points.length - 1],
+        start_frame: 0, end_frame: 0 };
+      pathMgrRef.current?.add(def);
+      pathMgrRef.current?.show(curvePick.tempId, true);
+      setCurvePick({ ...curvePick, points });
+      scene.render();
+    };
+    canvas.addEventListener('mousedown', onDown);
+    canvas.addEventListener('click', onClick);
+    return () => { canvas.removeEventListener('mousedown', onDown); canvas.removeEventListener('click', onClick); };
+  }, [curvePick]);
+
   // 打开分镜参考帧清单：每个切镜给一帧（导出/预演抽帧用）
   function openShotRefs() {
     (async () => {
@@ -835,6 +949,7 @@ export default function DirectorPage() {
   }
 
   // 从分镜审查数据自动搭建场景：只导入勾选的分镜（角色/道具资产 + 机位景别 + 运镜描述）
+  // 场景资产带参考图时：服务端先经 sculta 识图建模（GLB），再注入文档（prop.scene.* 道具）
   async function confirmShotImport() {
     const p = shotPicker;
     if (!p?.projectId) { toast.error('请先选择来源项目'); return; }
@@ -847,10 +962,20 @@ export default function DirectorPage() {
       const res = await api.get('/api/director/import-shots?' + qs.toString());
       const d = res?.document;
       if (!d) throw new Error(res?.error || '生成失败');
+      // 场景建模产物：model_url 加 /files/ 前缀供浏览器加载
+      for (const o of d.objects || []) {
+        if (o.kind === 'prop' && o.model_url && !String(o.model_url).startsWith('/')) {
+          o.model_url = '/files/' + o.model_url;
+        }
+      }
       pushUndo();
       await applyDocument(d);
       markDirty();
+      const sm = res?.meta?.scene_models;
+      toast.success(sm?.length ? `已导入分镜，场景建模 ${sm.length} 个：${sm.join('、')}` : '已从分镜生成场景');
       setShotPicker(null);
+      // 导入即落盘：自动保存工程，避免「未保存修改」提示一直挂着（用户后续手动编辑仍会触发）
+      try { await saveProject(); } catch { /* 保存失败不阻塞导入结果 */ }
     } catch (e) {
       toast.error('从分镜生成失败：' + e.message);
     } finally {
@@ -927,10 +1052,18 @@ export default function DirectorPage() {
       if (camMgrRef.current?.gizmoGroup) camMgrRef.current.gizmoGroup.visible = false;
       // 隐藏选中高亮（编辑辅助不进预览画面）
       scene.setSelectionVisible(false);
+      // 隐藏曲线预览线（编辑辅助不进预览画面）
+      for (const pid of [...(pathMgrRef.current?.paths?.keys() || [])]) {
+        if (pid.startsWith('curve-preview-')) pathMgrRef.current?.show(pid, false);
+      }
     } else {
       setPreviewCamId(null);
       if (camMgrRef.current?.gizmoGroup) camMgrRef.current.gizmoGroup.visible = true;
       scene.setSelectionVisible(true);
+      // 恢复曲线预览线
+      for (const pid of [...(pathMgrRef.current?.paths?.keys() || [])]) {
+        if (pid.startsWith('curve-preview-')) pathMgrRef.current?.show(pid, true);
+      }
     }
     // 预览模式：渲染机位真实视角，禁用轨道控制（拖动导演相机对预览无意义）
     const cam = next ? camDef?._three || null : null;
@@ -1613,6 +1746,15 @@ export default function DirectorPage() {
                 </div>
               </div>
             )}
+            {curvePick && (
+              <div className="absolute top-12 left-2 rounded-lg bg-default-100 border border-default-200 p-2 space-y-1 max-w-56 pointer-events-auto">
+                <div className="text-[11px]">运镜曲线点选：已点 {curvePick.points.length} 个（≥2 可完成）<br /><span className="text-default-400">点击地面依次添加航点，拖拽可转视角</span></div>
+                <div className="flex gap-1">
+                  <Button size="sm" variant="flat" color="primary" isDisabled={curvePick.points.length < 2} onClick={finishCurvePick}>完成</Button>
+                  <Button size="sm" variant="flat" onClick={cancelCurvePick}>取消</Button>
+                </div>
+              </div>
+            )}
             {showPaths && !pathPick && (doc?.motion_paths || []).length > 0 && (
               <div className="absolute top-12 left-2 rounded-lg bg-default-100 border border-default-200 p-2 space-y-1 max-w-56 pointer-events-auto">
                 <div className="text-[10px] text-default-500">行动路径（{doc.motion_paths.length}）</div>
@@ -1789,6 +1931,18 @@ export default function DirectorPage() {
                 camMgrRef.current.applyPreset(selectedCam, presetId, subject.id);
                 markDirty();
                 syncFrame(currentFrame);
+              }} onCaptureCurrent={() => {
+                // 取当前编辑视角：把 OrbitControls 相机位姿写回机位定义（自由视角模式）
+                const cam3 = sceneRef.current?.camera;
+                if (!cam3) return;
+                pushUndo();
+                selectedCam.position = [cam3.position.x, cam3.position.y, cam3.position.z];
+                selectedCam.rotation = [cam3.quaternion.x, cam3.quaternion.y, cam3.quaternion.z, cam3.quaternion.w];
+                selectedCam.orientation_mode = 'free';
+                setDoc({ ...docRef.current });
+                camMgrRef.current._apply(selectedCam, currentFrame);
+                markDirty();
+                sceneRef.current?.render();
               }} />
               <KeyframeSection targetId={selectedId} doc={doc} currentFrame={currentFrame} recordProperty="focal_length_mm" recordLabel="焦距"
                 onRecord={() => recordKey(selectedId, 'focal_length_mm', selectedCam.focal_length_mm || 50)}
@@ -1803,6 +1957,7 @@ export default function DirectorPage() {
               duration={doc?.duration_frames || 96}
               onChange={(patch) => updateMove(selectedMove.id, patch)}
               onDelete={() => removeMove(selectedMove.id)}
+              onEditCurve={(moveId) => beginCurvePick(moveId)}
             />
           )}
           {!selectedId && doc && (
@@ -2290,7 +2445,7 @@ const CAMERA_PRESET_LABELS = {
   current: '当前', front_medium: '正面中景', front_close: '正面特写', side_close: '侧面特写',
   over_left: '左后方', over_right: '右后方', high_45: '高45°', low_angle: '低角度', bird: '鸟瞰', dutch: '荷兰角',
 };
-function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset }) {
+function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset, onCaptureCurrent }) {
   const t = camera.camera_target || { mode: 'point', point: [0, 1, 0] };
   const targetObj = objects.find(o => o.id === t.target_id);
   return (
@@ -2304,6 +2459,8 @@ function CameraPanel({ camera, objects = [], onChange, onTargetChange, onPreset 
           ))}
         </div>
       </div>
+      <Button size="sm" variant="flat" className="w-full" onClick={onCaptureCurrent}
+        title="把当前编辑视角（拖拽后的相机位姿）写回该机位">取当前视角为机位</Button>
       <Select selectedKey={camera.orientation_mode} onSelectionChange={(k) => { const v = selKey(k); camera.orientation_mode = v; onChange('orientation_mode', v); }} size="sm">
         <SelectItem key="free" id="free">自由视角</SelectItem>
         <SelectItem key="look_at" id="look_at">注视模式</SelectItem>
@@ -2414,10 +2571,11 @@ function NumberField({ label, value, step, integer = true, className = '', input
 }
 
 // 运镜属性面板（对齐 reveric 标杆右栏）：区间 / 目标 / 参数方向 + 关联机位参数摘要
-function MovePanel({ move, camera, objects, duration, onChange, onDelete }) {
+function MovePanel({ move, camera, objects, duration, onChange, onDelete, onEditCurve }) {
   const preset = MOVE_PRESETS.find(m => m.id === move.kind);
   const needsTarget = preset?.subject;
   const dir = Array.isArray(move.direction) ? move.direction : [1, 0, 0];
+  const isCustom = move.kind === 'custom';
   return (
     <div className="space-y-3">
       <div className="text-sm font-semibold">{MOVE_LABELS[move.kind] || move.kind}</div>
@@ -2438,16 +2596,77 @@ function MovePanel({ move, camera, objects, duration, onChange, onDelete }) {
           </Select>
         </div>
       )}
-      <div>
-        <div className="text-xs text-default-500 mb-1">参数方向 [x, y, z]</div>
-        <div className="flex gap-1">
-          {[0, 1, 2].map(i => (
-            <NumberField key={i} className="w-20" inputClassName="text-center" step="0.1" integer={false} value={dir[i]}
-              onCommit={v => { const a = [...dir]; a[i] = v; onChange({ direction: a }); }} />
-          ))}
+      {isCustom ? (
+        <>
+          {/* 自由曲线：航点编辑 */}
+          <div className="rounded-lg border border-[#22D3EE]/40 bg-[#22D3EE]/5 p-2 space-y-2">
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-[#22D3EE] font-medium flex-1">曲线航点（{(move.points || []).length} 个）</span>
+              <Button size="sm" variant="flat" color="primary" onClick={() => onEditCurve?.(move.id)}>场景点选</Button>
+            </div>
+            <div className="space-y-1">
+              {(move.points || []).map((pt, i) => (
+                <div key={i} className="flex items-center gap-1 text-[11px]">
+                  <span className="w-5 text-center text-default-400">{i + 1}</span>
+                  <span className="flex-1 font-mono text-default-500 truncate">
+                    [{pt.map(v => Number(v).toFixed(1)).join(', ')}]
+                  </span>
+                  <button type="button" className="text-[#EF4444] hover:underline"
+                    onClick={() => { const a = move.points.filter((_, j) => j !== i); onChange({ points: a }); }}>删</button>
+                </div>
+              ))}
+              {(move.points || []).length < 2 && (
+                <div className="text-[10px] text-default-400">至少 2 个航点才能生成曲线，点「场景点选」在视口依次点击</div>
+              )}
+            </div>
+            <div>
+              <div className="text-xs text-default-500 mb-1">运动函数</div>
+              <Select selectedKey={move.motion || 'linear'} onSelectionChange={k => onChange({ motion: selKey(k) })} size="sm" className="w-full">
+                {Object.entries(MOTION_LABEL).map(([v, label]) => <SelectItem key={v} id={v}>{label}（{v}）</SelectItem>)}
+              </Select>
+            </div>
+            <div className="text-[10px] text-default-400">
+              相机沿曲线飞行（Catmull-Rom 样条 + 弧长均匀采样），运动函数控制加减速节奏。
+            </div>
+          </div>
+          {/* 注视目标关键帧（可选）：帧 → 空间点，播放时相机注视点随帧插值 */}
+          <div className="rounded-lg border border-default-200 p-2 space-y-1">
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-default-500 flex-1">注视目标关键帧（可选，{(move.target_keys || []).length} 个）</span>
+              <Button size="sm" variant="flat" onClick={() => {
+                const tk = [...(move.target_keys || []), { frame: move.start_frame, target: [0, 1, 0] }];
+                onChange({ target_keys: tk });
+              }}>＋ 添加</Button>
+            </div>
+            {(move.target_keys || []).map((k, i) => (
+              <div key={i} className="flex items-center gap-1 text-[11px]">
+                <NumberField className="w-16" label="帧" value={k.frame}
+                  onCommit={v => { const a = [...(move.target_keys || [])]; a[i] = { ...a[i], frame: v }; onChange({ target_keys: a }); }} />
+                <NumberField className="w-16" label="X" value={k.target?.[0] ?? 0} integer={false}
+                  onCommit={v => { const a = [...(move.target_keys || [])]; a[i] = { ...a[i], target: [v, a[i].target?.[1] ?? 0, a[i].target?.[2] ?? 0] }; onChange({ target_keys: a }); }} />
+                <NumberField className="w-16" label="Y" value={k.target?.[1] ?? 0} integer={false}
+                  onCommit={v => { const a = [...(move.target_keys || [])]; a[i] = { ...a[i], target: [a[i].target?.[0] ?? 0, v, a[i].target?.[2] ?? 0] }; onChange({ target_keys: a }); }} />
+                <NumberField className="w-16" label="Z" value={k.target?.[2] ?? 0} integer={false}
+                  onCommit={v => { const a = [...(move.target_keys || [])]; a[i] = { ...a[i], target: [a[i].target?.[0] ?? 0, a[i].target?.[1] ?? 0, v] }; onChange({ target_keys: a }); }} />
+                <button type="button" className="text-[#EF4444] hover:underline"
+                  onClick={() => { const a = (move.target_keys || []).filter((_, j) => j !== i); onChange({ target_keys: a }); }}>删</button>
+              </div>
+            ))}
+            <div className="text-[10px] text-default-400">相机在关键帧之间线性注视不同空间点；不设则沿用机位注视目标</div>
+          </div>
+        </>
+      ) : (
+        <div>
+          <div className="text-xs text-default-500 mb-1">参数方向 [x, y, z]</div>
+          <div className="flex gap-1">
+            {[0, 1, 2].map(i => (
+              <NumberField key={i} className="w-20" inputClassName="text-center" step="0.1" integer={false} value={dir[i]}
+                onCommit={v => { const a = [...dir]; a[i] = v; onChange({ direction: a }); }} />
+            ))}
+          </div>
+          <div className="text-[10px] text-default-400 mt-1">运镜运动的空间方向；留默认即沿镜头轴向</div>
         </div>
-        <div className="text-[10px] text-default-400 mt-1">运镜运动的空间方向；留默认即沿镜头轴向</div>
-      </div>
+      )}
       <div className="rounded-lg border border-default-200 p-2 space-y-1">
         <div className="text-xs text-[#22D3EE] mb-1">关联机位参数</div>
         <ParamRow label="位置" value={(camera?.position || []).map(v => Number(v).toFixed(2)).join(', ') || '—'} />

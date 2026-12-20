@@ -23,6 +23,7 @@ export async function POST(req) {
   const body = await req.json().catch(() => ({}));
   const name = body.name || '新导演台工程';
   const doc = body.document || defaultDocument();
-  const project = Projects.create({ name, type: 'director', context: JSON.stringify({ directorDocument: doc }) });
+  // Projects.create 内部会再 JSON.stringify 一次，这里必须传对象，避免双重编码
+  const project = Projects.create({ name, type: 'director', context: { directorDocument: doc } });
   return NextResponse.json({ id: project.id, document: doc });
 }

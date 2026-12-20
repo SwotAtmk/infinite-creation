@@ -30,6 +30,8 @@ export async function PUT(req, { params }) {
   const rawCtx = project.context;
   const ctx = typeof rawCtx === 'string' ? safeParse(rawCtx) : (rawCtx || {});
   ctx.directorDocument = doc;
-  Projects.update(id, { context: JSON.stringify(ctx) });
+  // Projects.update 内部会再 JSON.stringify 一次，这里必须传对象而不是字符串，
+  // 否则库里 context 变成双重编码，下次 GET 解出来是字符串 → directorDocument 丢失
+  Projects.update(id, { context: ctx });
   return NextResponse.json({ ok: true });
 }

@@ -130,6 +130,7 @@ export default function DirectorPage() {
   const [exportMode, setExportMode] = useState('color'); // 导出模式：color 常规 / depth 深度灰度
   const [exportFps, setExportFps] = useState('12'); // 导出帧率（帧/秒）：6 / 12 / 24；场景 24fps 时按比例抽样
   const [exportPreviewOpen, setExportPreviewOpen] = useState(false); // 导出预演设置弹框
+  const [exportMenuOpen, setExportMenuOpen] = useState(false); // 顶部「导出」下拉
   const [loading, setLoading] = useState(true);
 
   // 开发自动更新：轮询服务版本，服务重启（代码变更）后自动 reload。
@@ -1091,9 +1092,11 @@ export default function DirectorPage() {
     scene.render();
   }
 
-  // 导出静帧（记入导出版本历史）
-  async function exportFrame() {
+  // 导出分镜帧（记入导出版本历史）：frameOverride 指定时先同步到该帧再导出，缺省用当前帧
+  async function exportFrame(frameOverride) {
     const scene = sceneRef.current;
+    const frame = Number.isFinite(frameOverride) ? frameOverride : currentFrame;
+    if (frame !== currentFrame) syncFrame(frame);
     // 导出自动进入机位预览：画面 = 导演台机位视角（切镜跟随），导出完自动退出
     const autoPreview = !cameraPreview;
     if (autoPreview) toggleCameraPreview(true);
@@ -1106,7 +1109,7 @@ export default function DirectorPage() {
     let blob = null;
     if (gizmos) gizmos.visible = false; // 导出成品不出现相机模型/视场锥
     try {
-      blob = await exporter.exportFrame(currentFrame, RESOLUTIONS[exportRes]?.[exportRatio], depth);
+      blob = await exporter.exportFrame(frame, RESOLUTIONS[exportRes]?.[exportRatio], depth);
     } finally {
       if (autoPreview) toggleCameraPreview(false); // 自动进入的预览，导出后退出
       if (gizmos) gizmos.visible = !cameraPreview;
@@ -1114,9 +1117,9 @@ export default function DirectorPage() {
     const d = docRef.current;
     d.exports = d.exports || [];
     const n = d.exports.length + 1;
-    d.exports.push({ kind: 'still', frame: currentFrame, savedAt: new Date().toISOString(), name: `静帧 v${n}（${exportRes}·${exportRatio}·${depth ? 'depth' : '常规'}）` });
+    d.exports.push({ kind: 'still', frame, savedAt: new Date().toISOString(), name: `分镜帧 v${n}（${exportRes}·${exportRatio}·${depth ? 'depth' : '常规'}）` });
     markDirty();
-    downloadBlob(blob, `frame_${currentFrame}-v${n}-${exportRes}-${exportRatio}-${depth ? 'depth' : 'color'}.png`);
+    downloadBlob(blob, `shot_${frame}-v${n}-${exportRes}-${exportRatio}-${depth ? 'depth' : 'color'}.png`);
   }
 
   // 导出工程 JSON
@@ -1218,6 +1221,14 @@ export default function DirectorPage() {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, [demoOpen]);
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handler = (e) => {
+      if (!e.target.closest('.export-dropdown')) setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [exportMenuOpen]);
 
   // 选中对象
   function selectObject(id, type) {
@@ -1513,9 +1524,19 @@ export default function DirectorPage() {
             </div>
           )}
         </div>
-        <Button size="sm" variant="flat" onClick={exportProject}>导出工程</Button>
-        <Button size="sm" variant="flat" onClick={() => setExportPreviewOpen(true)}>导出预演</Button>
-        <Button size="sm" variant="flat" onClick={exportFrame}>导出静帧</Button>
+        <div className="relative export-dropdown">
+          <Button size="sm" variant="flat" onClick={() => setExportMenuOpen(!exportMenuOpen)}>导出 ▾</Button>
+          {exportMenuOpen && (
+            <div className="absolute right-0 top-full mt-1 z-50 min-w-[140px] rounded-lg border border-default-200 bg-default-50 shadow-lg py-1">
+              <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-default-100"
+                onClick={() => { setExportMenuOpen(false); exportProject(); }}>导出工程</button>
+              <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-default-100"
+                onClick={() => { setExportMenuOpen(false); setExportPreviewOpen(true); }}>导出预演</button>
+              <button className="w-full px-3 py-1.5 text-left text-sm hover:bg-default-100"
+                onClick={() => { setExportMenuOpen(false); openShotRefs(); }}>导出分镜帧</button>
+            </div>
+          )}
+        </div>
         <ThemeToggle />
         <Button size="sm" variant="flat" onClick={() => setHistoryOpen(true)}>布景历史</Button>
         <Button size="sm" variant="flat" onClick={() => setExportsOpen(true)}>导出版本</Button>
@@ -1735,7 +1756,6 @@ export default function DirectorPage() {
             <div className="absolute top-2 left-2 flex gap-2 pointer-events-auto">
               <Button size="sm" variant="flat" color={showPaths ? 'primary' : 'default'} onClick={togglePaths}>行动路径</Button>
               <Button size="sm" variant="flat" onClick={() => setLeftTab('newpath')}>+ 新建行动路径</Button>
-              <Button size="sm" variant="flat" onClick={openShotRefs}>分镜帧</Button>
             </div>
             {pathPick && (
               <div className="absolute top-12 left-2 rounded-lg bg-default-100 border border-default-200 p-2 space-y-1 max-w-56 pointer-events-auto">
@@ -1994,7 +2014,7 @@ export default function DirectorPage() {
           <ModalHeader>导出版本</ModalHeader>
           <ModalBody>
             {(doc?.exports || []).length === 0 ? (
-              <div className="text-sm text-default-500">{'导出预演或静帧后会按 v{n} 编号记录在这里'}</div>
+              <div className="text-sm text-default-500">{'导出预演或分镜帧后会按 v{n} 编号记录在这里'}</div>
             ) : (
               <div className="space-y-2 max-h-72 overflow-y-auto">
                 {(doc?.exports || []).slice().reverse().map((e, i) => (
@@ -2181,12 +2201,12 @@ export default function DirectorPage() {
         </ModalContent>
       </Modal>
 
-      {/* 分镜参考帧清单弹窗 */}
+      {/* 导出分镜帧弹窗：每个切镜一帧，可跳到该帧预览或直接导出该帧 */}
       <Modal isOpen={shotRefsOpen} onClose={() => setShotRefsOpen(false)}>
         <ModalContent>
-          <ModalHeader>分镜参考帧（{shotRefs.length}）</ModalHeader>
+          <ModalHeader>导出分镜帧（{shotRefs.length}）</ModalHeader>
           <ModalBody>
-            <div className="text-xs text-default-500 mb-2">每个切镜对应一帧，供静帧导出 / 预演抽帧使用</div>
+            <div className="text-xs text-default-500 mb-2">每个切镜对应一帧：可先「跳到该帧」预览，再「导出此帧」按当前导出设置输出 PNG</div>
             {shotRefs.length === 0 ? (
               <div className="text-sm text-default-500">暂无切镜，单镜工程以默认机位第 0 帧为参考</div>
             ) : (
@@ -2197,6 +2217,8 @@ export default function DirectorPage() {
                     <span className="flex-1">第 {r.frame} 帧 · {r.camera_name}</span>
                     <button type="button" className="text-xs text-[#22D3EE] hover:underline"
                       onClick={() => { syncFrame(r.frame); setShotRefsOpen(false); }}>跳到该帧</button>
+                    <button type="button" className="text-xs text-[#22D3EE] hover:underline"
+                      onClick={() => { setShotRefsOpen(false); exportFrame(r.frame); }}>导出此帧</button>
                   </div>
                 ))}
               </div>
@@ -2761,14 +2783,14 @@ function NewPathTab({ doc, objects, duration, pathPick, onCancelPick, onFinishPi
   }, [objects.length]);
   const set = (patch) => setForm(f => ({ ...f, ...patch }));
   const header = (
-    <div className="flex items-center gap-2 px-3 py-2 border-b border-default-200 bg-default-50 shrink-0">
+    <div className="flex items-center gap-2 px-3 py-2 border-b border-default-200 bg-default-50 shrink-0 pointer-events-auto">
       <Button size="sm" variant="flat" onClick={onBack}>← 返回</Button>
       <span className="text-sm font-medium">新建行动路径</span>
       <span className="text-xs text-default-500">（{objects.length} 个对象可绑定）</span>
     </div>
   );
   const formCol = (
-    <div className="w-72 border-r border-default-200 overflow-y-auto p-4 shrink-0">
+    <div className="w-72 border-r border-default-200 overflow-y-auto p-4 shrink-0 bg-background pointer-events-auto">
       <PathForm form={form} objects={objects} duration={duration} set={set}
         onSubmit={() => {
           if (!form.targetId) { toast.error('请先选择要绑定路径的对象'); return; }
@@ -2785,7 +2807,7 @@ function NewPathTab({ doc, objects, duration, pathPick, onCancelPick, onFinishPi
   // waypoints 且未点选：表单 + 占位提示
   if (form.kind === 'waypoints' && !pathPick) {
     return (
-      <div className="flex-1 min-w-0 flex flex-col bg-background">
+      <div className="flex-1 min-w-0 flex flex-col bg-background relative z-10">
         {header}
         <div className="flex flex-1 overflow-hidden">
           {formCol}
@@ -2798,9 +2820,10 @@ function NewPathTab({ doc, objects, duration, pathPick, onCancelPick, onFinishPi
   }
 
   // waypoints 点选中：中央视口 + 右列航点列表
+  // 注意：面板层要盖在常驻 canvas 之上（canvas 是绝对定位），中央区（无背景）pointer-events-none 把点击透传给 canvas
   if (form.kind === 'waypoints' && pathPick) {
     return (
-      <div className="flex-1 min-w-0 flex flex-col bg-background">
+      <div className="flex-1 min-w-0 flex flex-col relative z-10 pointer-events-none">
         {header}
         <div className="flex flex-1 overflow-hidden">
           {formCol}
@@ -2817,7 +2840,7 @@ function NewPathTab({ doc, objects, duration, pathPick, onCancelPick, onFinishPi
             )}
           </div>
           {/* 右列：航点列表 */}
-          <div className="w-64 border-l border-default-200 overflow-y-auto p-3 shrink-0">
+          <div className="w-64 border-l border-default-200 overflow-y-auto p-3 shrink-0 bg-background pointer-events-auto">
             <div className="text-xs text-default-500 mb-2">航点列表（{pathPick?.points.length || 0}）</div>
             {(pathPick?.points || []).length === 0 && (
               <div className="text-xs text-default-400">点击中央地面依次添加航点</div>
@@ -2825,7 +2848,7 @@ function NewPathTab({ doc, objects, duration, pathPick, onCancelPick, onFinishPi
             {(pathPick?.points || []).map((p, i) => (
               <div key={i} className="flex items-center gap-2 text-xs bg-default-50 rounded-lg px-2 py-1 mb-1">
                 <span className="w-5 text-center text-[#22D3EE] font-medium">{i + 1}</span>
-                <span className="flex-1 truncate">x:{p.x.toFixed(1)} y:{p.y.toFixed(1)} z:{p.z.toFixed(1)}</span>
+                <span className="flex-1 truncate">x:{(p[0] ?? 0).toFixed(1)} y:{(p[1] ?? 0).toFixed(1)} z:{(p[2] ?? 0).toFixed(1)}</span>
               </div>
             ))}
           </div>
@@ -2836,7 +2859,7 @@ function NewPathTab({ doc, objects, duration, pathPick, onCancelPick, onFinishPi
 
   // 几何路径：表单 + 场景占位
   return (
-    <div className="flex-1 min-w-0 flex flex-col bg-background">
+    <div className="flex-1 min-w-0 flex flex-col bg-background relative z-10">
       {header}
       <div className="flex flex-1 overflow-hidden">
         {formCol}
@@ -2870,12 +2893,29 @@ function PathForm({ form, objects, duration, set, onSubmit }) {
       </div>
       <div>
         <div className="text-xs text-default-500 mb-1">路径类型</div>
-        <div className="flex flex-wrap gap-1">
-          {['line', 'circle', 'rectangle', 'waypoints'].map(k => (
-            <Chip key={k} variant="flat" color={form.kind === k ? 'primary' : 'default'} onClick={() => set({ kind: k })}
-              title={k === 'waypoints' ? '多点寻路：提交后在中央地面依次点击航点' : undefined}>{k}</Chip>
-          ))}
-        </div>
+        {/* 一级：路径模式（现在的 WAYPOINT 多点寻路）/ 常规模式（其他三种几何路径） */}
+        <Select
+          selectedKey={form.kind === 'waypoints' ? 'path' : 'normal'}
+          onSelectionChange={k => {
+            const key = selKey(k);
+            if (key === 'path') set({ kind: 'waypoints' });
+            else set({ kind: form.kind === 'waypoints' ? 'line' : form.kind });
+          }}
+          size="sm" className="w-full bg-default-50" aria-label="路径模式">
+          <SelectItem key="path">路径模式（WAYPOINT）</SelectItem>
+          <SelectItem key="normal">常规模式</SelectItem>
+        </Select>
+        {/* 二级：常规模式下选直线 / 圆形 / 矩形 */}
+        {form.kind !== 'waypoints' && (
+          <Select
+            selectedKey={form.kind}
+            onSelectionChange={k => set({ kind: selKey(k) })}
+            size="sm" className="w-full bg-default-50 mt-2" aria-label="常规路径形状">
+            <SelectItem key="line">直线（line）</SelectItem>
+            <SelectItem key="circle">圆形（circle）</SelectItem>
+            <SelectItem key="rectangle">矩形（rectangle）</SelectItem>
+          </Select>
+        )}
       </div>
       <div>
         <div className="text-xs text-default-500 mb-1">运动函数</div>
@@ -2922,7 +2962,7 @@ function PathPage({ doc, objects, paths, selectedId, onSelect, showPaths, onTogg
   });
 
   return (
-    <div className="flex-1 min-w-0 flex flex-col bg-background">
+    <div className="flex-1 min-w-0 flex flex-col bg-background relative z-10">
       {/* 顶栏 */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-default-200 bg-default-50 shrink-0">
         <Button size="sm" variant="flat" onClick={onBack}>← 返回视口</Button>

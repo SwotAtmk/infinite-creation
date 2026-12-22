@@ -9,6 +9,7 @@ import { useToast } from '../components/toast.jsx';
 
 const MODES = [
   { value: 'reference', label: '参考生视频' },
+  { value: 'text', label: '文生视频' },
   { value: 'image', label: '图生视频' },
   { value: 'first_last', label: '首尾帧' },
 ];
@@ -96,6 +97,7 @@ export default function VideoGenPage() {
   }
 
   function buildReferences() {
+    if (mode === 'text') return [];
     if (mode === 'first_last') {
       return [firstFrame, lastFrame].filter(Boolean).map((m) => ({ type: 'image', filename: m.path }));
     }
@@ -174,7 +176,7 @@ export default function VideoGenPage() {
       <PageHeader
         eyebrow="Video"
         title="视频生成"
-        description="参考生视频、图生视频与首尾帧三种模式，结果自动归档到「作品集」的视频生成分类下。"
+        description="文生视频、参考生视频、图生视频与首尾帧四种模式，结果自动归档到「作品集」的视频生成分类下。"
       />
 
       <section className="panel flex flex-col gap-4 p-4">
@@ -192,7 +194,9 @@ export default function VideoGenPage() {
           </Field>
         </div>
 
-        {mode === 'first_last' ? (
+        {mode === 'text' ? (
+          <p className="m-0 text-[11px] text-[var(--fg-4)]">文生视频仅根据提示词生成视频，无需上传参考素材。</p>
+        ) : mode === 'first_last' ? (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" onClick={() => firstRef.current?.click()}>
@@ -278,7 +282,7 @@ export default function VideoGenPage() {
             reloadJobs();
           }}
           icon={Film}
-          emptyDescription="上传参考素材并填写提示词，生成的视频会出现在这里。"
+          emptyDescription="填写提示词（可选参考素材），生成的视频会出现在这里。"
         />
       </section>
     </div>

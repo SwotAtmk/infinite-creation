@@ -51,7 +51,8 @@ function startServer() {
   if (stopping) return;
   const proc = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: { ...process.env, PORT: process.env.PORT || '4611' },
+    // 进程级启动版本号：每次真正重启才变化（供前端 /api/dev-version 判断是否自动刷新）
+    env: { ...process.env, PORT: process.env.PORT || '4611', IC_BOOT_VERSION: String(Date.now()) },
     stdio: 'inherit',
   });
   child = proc;

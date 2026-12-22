@@ -4,37 +4,14 @@
 // POST { projectId, assetIds: [] }（assetIds 缺省时取项目全部带图场景资产）
 import { NextResponse } from 'next/server';
 import { Projects, Assets, loadConfig, llmChat, extractJson, buildVisionUserMessage, resolveProjectPath, logger } from '@/lib/core/index.js';
-import { buildSceneGlb, validateSceneScript, FALLBACK_SCENE_SCRIPT } from '@/lib/director/sculta.js';
+import { buildSceneGlb, validateSceneScript } from '@/lib/director/sculta.js';
+import {
+  FALLBACK_SCENE_SCRIPT, SCENE_MODEL_PROMPT, MAX_SCENE_PRIMITIVES,
+  repairSceneScript, countScenePrimitives,
+} from '@/lib/director/scene-script.js';
 import fs from 'node:fs';
 
 export const dynamic = 'force-dynamic';
-
-const SCENE_MODEL_PROMPT = `你是一个 3D 场景建模师。用户给你一张场景参考图，你需要用 Sculta-Pipe 脚本把它建模成简单的 3D 场景（硬表面：房间、墙体、家具、建筑构件）。
-
-## Sculta-Pipe 语法要点
-- 第一行必须 units('m')（单位米，Z-up）
-- 原语：box(sx,sy,sz, at=(x,y,z)) / cyl(r,h,segs=32, at=) / cone(r0,r1,h) / sphere(r) / torus(R,r) / pipe(ro,ri,h)
-- 组合：union([a, b, c])（并集）、cut(a, b)（差集）、add(a, other=b)
-- 定位：at=(x,y,z) 是中心点；z0= 是 Z 起点；rot=(rx,ry,rz) 旋转
-- 多部件：每个部件单独赋值（如 floor = box(...)），最后一行用 scene = union([...]) 合并导出（最后一行赋值即导出，不要写 export() —— sculta 不支持 export 语句）
-- 禁止使用 mat()/color()/smooth()/flat() 等材质或着色语句：导演台会把所有部件统一渲染成白模，材质无效且 mat() 单独作语句会导致「expected mesh」校验失败。只输出几何原语与 union/cut/add。
-- 列表推导：[box(1,1,1, at=(i,0,0)) for i in range(3)]
-
-## 建模要求
-1. 场景主体：地板（box 大平面）+ 至少两面墙（沿场景边缘），墙高 2.5-3m
-2. 固定家具/结构：根据图片内容建模（桌子、椅子、床、柜子、门框、窗框、楼梯等），用 box/cyl 组合近似
-3. 尺寸合理：房间 4-10m 见方，家具按真实比例（桌高 0.75m、椅高 0.45m、门高 2.1m）
-4. 坐标：场景中心在原点 (0,0,0)，地板在 z≈0 平面
-5. 部件命名用英文小写（floor/wall_back/table/chair 等），便于导演台识别
-6. 最多 30 个部件，保持简单——这是导演台的白模场景，不是精细模型
-
-## 输出格式（严格 JSON）
-{
-  "script": "<完整的 Sculta-Pipe 脚本，多行用 \\n 分隔>",
-  "summary": "<一句话描述建模了什么>"
-}
-
-只输出 JSON，不要输出其他文字。`;
 
 export async function POST(req) {
   const body = await req.json().catch(() => ({}));
@@ -80,7 +57,12 @@ export async function POST(req) {
           const { content } = await llmChat(cfg, messages, { json: true, temperature: 0.3, maxTokens: 12000 });
           const parsed = extractJson(content);
           if (parsed?.script) {
-            const candidate = String(parsed.script);
+            // 确定性纠偏：墙面轴写反/悬空/地板不贴地 → 修好；部件仍然过多（未按要求最简化）→ 用极简兜底
+            let candidate = repairSceneScript(String(parsed.script));
+            if (countScenePrimitives(candidate) > MAX_SCENE_PRIMITIVES) {
+              logger.warn(`[director/scene-model] 场景部件过多（${countScenePrimitives(candidate)} 个原语），回退极简兜底脚本`);
+              candidate = FALLBACK_SCENE_SCRIPT;
+            }
             // LLM 脚本先校验，非法（如误用 mat() 语句）则保持兜底，不让整个场景建模失败
             await validateSceneScript(candidate);
             script = candidate;

@@ -24,6 +24,23 @@ import { guardToolCall } from '../lib/agent/guard.js';
 import { CATEGORIES } from '../app/pages/shared.js';
 import { dbSettings } from '../lib/core/config.js';
 import { toPgSql, translateDdlForPg } from '../lib/core/db-driver.js';
+import {
+  FALLBACK_SCENE_SCRIPT, SCENE_MODEL_PROMPT, MAX_SCENE_PRIMITIVES,
+  repairSceneScript, countScenePrimitives,
+} from '../lib/director/scene-script.js';
+import {
+  PANORAMA_WIDTH, PANORAMA_HEIGHT, PANORAMA_TRIGGER_PREFIX, PANORAMA_DEFAULT_DESCRIPTION,
+  buildPanoramaPrompt, normalizePanoramaDescription, fallbackPanoramaDescription, buildSceneDescriptionPrompt,
+} from '../lib/director/panorama-spec.js';
+import { panoramaWorkflowSpec, PANORAMA_SPEC_ID } from '../lib/director/panorama.js';
+import {
+  enforceCameraRig, reaimCameraAtActor, cameraForward, shiftCamsWithObject, AIM_TARGET_HEIGHT,
+} from '../lib/director/camera-rig.js';
+import {
+  canonicalPose, buildPoseBones, computeWorldTransforms, matchPosePreset, snapPoseToPreset,
+} from '../lib/director/rig.js';
+import { ACTOR_RIG_NODES } from '../lib/director/rig_data.js';
+import { ACTOR_POSES, POSE_PRESET_IDS } from '../lib/director/constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WF = path.join(__dirname, '..', 'workflows');
@@ -1796,4 +1813,200 @@ test('filterReferenceImages：shared 参考图在所有章节生效', () => {
   assert.deepEqual(c1, ['r1', 'r2']);
   // 全量：全部返回
   assert.equal(filterReferenceImages(list, null).length, 3);
+});
+
+// ── 导演台：场景建模（模型道具模式）与场景全景模式 ──
+
+test('场景兜底脚本：GLB 导出为 Y-up 且地板在 y=0、墙顶到 2.8m（墙面不漂浮/不下沉）', async () => {
+  const { exportMesh } = await import('sculta-3d');
+  const glb = await exportMesh(FALLBACK_SCENE_SCRIPT, 'glb', { strict: true });
+  const buf = Buffer.from(glb);
+  const jsonLen = buf.readUInt32LE(12);
+  const json = JSON.parse(buf.slice(20, 20 + jsonLen).toString('utf8'));
+  const mins = [Infinity, Infinity, Infinity];
+  const maxs = [-Infinity, -Infinity, -Infinity];
+  for (const m of json.meshes || []) {
+    for (const p of m.primitives || []) {
+      const a = json.accessors[p.attributes.POSITION];
+      for (let i = 0; i < 3; i++) {
+        mins[i] = Math.min(mins[i], a.min[i]);
+        maxs[i] = Math.max(maxs[i], a.max[i]);
+      }
+    }
+  }
+  // 地板厚 0.1（底面 -0.1、顶面 0）；两面墙底面 0、墙高 2.8
+  assert.ok(Math.abs(mins[1] + 0.1) < 0.02, '地板底面应在 y≈-0.1，实际 ' + mins[1]);
+  assert.ok(Math.abs(maxs[1] - 2.8) < 0.02, '墙顶应在 y≈2.8，实际 ' + maxs[1]);
+  assert.ok(Math.abs(maxs[0] - 3) < 0.02 && Math.abs(maxs[2] - 2.5) < 0.02, '房间尺寸应约 6×5m');
+  assert.equal(countScenePrimitives(FALLBACK_SCENE_SCRIPT), 3);
+});
+
+test('repairSceneScript：修复墙把高度写到 y、墙面漂浮/悬空、地板不贴地，且不误改合法脚本', () => {
+  assert.equal(repairSceneScript(FALLBACK_SCENE_SCRIPT), FALLBACK_SCENE_SCRIPT);
+  const wrong = [
+    "units('m')",
+    'floor_hi = box(6, 5, 0.1, at=(0, 0, 3))',
+    'wall_back = box(6, 2.8, 0.12, at=(0, 1.4, -2.5))',
+    'wall_float = box(6, 0.12, 2.8, at=(0, 2.44, 4))',
+    'wall_z0 = box(6, 0.12, 2.8, at=(0, 2.44, 3), z0=2)',
+    'table = box(1.2, 0.7, 0.75, at=(0, 0, 0.375))',
+    'scene = union([floor_hi, wall_back, wall_float, wall_z0, table])',
+  ].join('\n');
+  const fixed = repairSceneScript(wrong);
+  assert.match(fixed, /floor_hi = box\(6, 5, 0\.1, at=\(0, 0, -0\.05\)\)/, '地板顶面应对齐 z=0');
+  assert.match(fixed, /wall_back = box\(6, 0\.12, 2\.8, at=\(0, 1\.4, 1\.4\)\)/, '高度轴写反应交换为薄×高并落地');
+  assert.match(fixed, /wall_float = box\(6, 0\.12, 2\.8, at=\(0, 2\.44, 1\.4\)\)/, '漂浮墙应落到 z=0');
+  assert.match(fixed, /wall_z0 = box\(6, 0\.12, 2\.8, at=\(0, 2\.44, 3\), z0=0\)/, 'z0 悬空应改为 0');
+  assert.match(fixed, /table = box\(1\.2, 0\.7, 0\.75, at=\(0, 0, 0\.375\)\)/, '合法家具保持不动');
+});
+
+test('sculta 场景建模提示词：共享一份、要求 Z-up 第三尺寸为高度、极简（不再是最多 30 个部件）', () => {
+  assert.match(SCENE_MODEL_PROMPT, /Z 轴向上/);
+  assert.match(SCENE_MODEL_PROMPT, /第三个尺寸|第三个?尺寸? sz 才是高度|sz 才是高度/);
+  assert.match(SCENE_MODEL_PROMPT, /z0=0/);
+  assert.match(SCENE_MODEL_PROMPT, /极简/);
+  assert.match(SCENE_MODEL_PROMPT, /总原语数 ≤ 8/);
+  assert.ok(!/最多 30 个部件/.test(SCENE_MODEL_PROMPT));
+  assert.ok(MAX_SCENE_PRIMITIVES <= 12);
+  assert.ok(countScenePrimitives(SCENE_MODEL_PROMPT) >= 0);
+});
+
+test('场景全景：2:1 等距柱状（ERP）尺寸与 LoRA 触发提示词格式', () => {
+  assert.equal(PANORAMA_WIDTH, 2048);
+  assert.equal(PANORAMA_HEIGHT, 1024);
+  assert.equal(PANORAMA_WIDTH / PANORAMA_HEIGHT, 2);
+  assert.equal(PANORAMA_TRIGGER_PREFIX, 'Transform this set of images into an equirectangular 360 panorama. Scene: ');
+  const prompt = buildPanoramaPrompt('A small empty house interior with warm morning light through door and windows.');
+  assert.equal(prompt, PANORAMA_TRIGGER_PREFIX + 'A small empty house interior with warm morning light through door and windows.');
+  // 空描述回退默认描述，避免只输出触发句式
+  assert.equal(buildPanoramaPrompt(''), PANORAMA_TRIGGER_PREFIX + PANORAMA_DEFAULT_DESCRIPTION);
+  assert.equal(normalizePanoramaDescription('  "Scene: A quiet room."  '), 'A quiet room.');
+  // 兜底描述能区分内景/外景
+  assert.match(fallbackPanoramaDescription('破败茅屋', '夜，内景。低矮破败的土坯茅草屋，泥墙开裂。'), /^Interior scene: /);
+  assert.match(fallbackPanoramaDescription('茅屋外荒坡', '雷雨夜，外景。荒山半坡。'), /^Exterior scene: /);
+  // 给 LLM 的场景描述提示词要求英文一句话、15-35 词、点明室内外
+  const dp = buildSceneDescriptionPrompt('破败茅屋', '内景，土坯茅草屋');
+  assert.ok(dp.includes('15 to 35 words'));
+  assert.ok(dp.includes('interior (indoor) or exterior (outdoor)'));
+  assert.ok(dp.includes('破败茅屋') && dp.includes('内景，土坯茅草屋'));
+});
+
+test('场景全景：Qwen 2.1 全景工作流含 Pano360 LoRA、2:1 空 latent 与 2048×1024 输出', () => {
+  const spec = panoramaWorkflowSpec();
+  assert.equal(PANORAMA_SPEC_ID, 'qwen_image_2_1_panorama_i2i');
+  assert.equal(spec.id, PANORAMA_SPEC_ID);
+  assert.ok(spec.outputs.includes('SaveImageAdvanced'));
+  const wf = buildWorkflow(spec, {
+    positive_prompt: PANORAMA_TRIGGER_PREFIX + 'A quiet interior room.',
+    image: 'ref.png', seed: 7, filename_prefix: 'pano',
+    width: PANORAMA_WIDTH, height: PANORAMA_HEIGHT, use_empty_latent: true,
+  });
+  assert.equal(wf['459:490'].class_type, 'LoraLoaderModelOnly');
+  assert.equal(wf['459:490'].inputs.lora_name, 'pano360_qwen21_edit_v1.safetensors');
+  assert.equal(wf['459:490'].inputs.strength_model, 1.0);
+  assert.deepEqual(wf['459:490'].inputs.model, ['459:451', 0]);
+  assert.deepEqual(wf['459:469'].inputs.model, ['459:490', 0], '扩散模型必须经 LoRA 后进入采样链');
+  assert.equal(wf['459:468'].inputs.switch, true);
+  assert.equal(wf['459:456'].inputs.width, PANORAMA_WIDTH);
+  assert.equal(wf['459:456'].inputs.height, PANORAMA_HEIGHT);
+  assert.equal(wf['459:474'].inputs.resolution, 1088);
+  assert.equal(wf['459:474'].inputs.prompt, PANORAMA_TRIGGER_PREFIX + 'A quiet interior room.');
+  assert.deepEqual(wf['459:474'].inputs['images.image_1'], ['470', 0], '参考图仍接入工作流');
+  assert.equal(wf['459:500'], undefined, '原 LLM 扩写链应被裁剪');
+});
+
+test('机位对准角色：保持方向与距离、切回 look_at+object、不改焦距/光圈、反复点不漂移', () => {
+  const actor = { id: 'a1', kind: 'actor', position: [2, 0, -1] };
+  const cam = {
+    id: 'c1', position: [5, 2, 2], focal_length_mm: 35, aperture_fstop: 2.8,
+    orientation_mode: 'free', rotation: [0, 0, 0, 1],
+  };
+  const dist = Math.hypot(2 - 5, AIM_TARGET_HEIGHT - 2, -1 - 2);
+  const forward = [(2 - 5) / dist, (AIM_TARGET_HEIGHT - 2) / dist, (-1 - 2) / dist];
+  reaimCameraAtActor(cam, actor, { forward, distance: dist });
+  assert.equal(cam.orientation_mode, 'look_at');
+  assert.equal(cam.camera_target.mode, 'object');
+  assert.equal(cam.camera_target.target_id, 'a1');
+  assert.equal(cam.rotation, undefined);
+  assert.equal(cam.focal_length_mm, 35);
+  assert.equal(cam.aperture_fstop, 2.8);
+  assert.ok(Math.abs(cam.focus_distance_m - dist) < 0.02);
+  assert.ok(Math.abs(cam.position[0] - 5) < 0.01);
+  assert.ok(Math.abs(cam.position[1] - 2) < 0.01);
+  assert.ok(Math.abs(cam.position[2] - 2) < 0.01);
+  const p1 = [...cam.position];
+  reaimCameraAtActor(cam, actor, { forward, distance: dist });
+  assert.deepEqual(cam.position, p1, '注视高度与 lookAt 一致，重复点击不产生上漂');
+});
+
+test('角色挪动时机位跟随平移：只动注视该对象的非自由机位，空间点/自由机位不动', () => {
+  const cams = [
+    { id: 'a', orientation_mode: 'look_at', position: [1, 2, 3], camera_target: { mode: 'object', target_id: 'actor1' } },
+    { id: 'b', orientation_mode: 'look_at', position: [1, 2, 3], camera_target: { mode: 'point', point: [0, 0, 0] } },
+    { id: 'c', orientation_mode: 'free', position: [1, 2, 3], camera_target: { mode: 'object', target_id: 'actor1' } },
+    { id: 'd', orientation_mode: 'look_at', position: [0, 0, 0], camera_target: { mode: 'bone', target_id: 'actor1', bone: 'head' } },
+  ];
+  const moved = shiftCamsWithObject(cams, 'actor1', [2, 0.5, -1]);
+  assert.deepEqual(moved.map(c => c.id), ['a', 'd']);
+  assert.deepEqual(cams[0].position, [3, 2.5, 2]);
+  assert.deepEqual(cams[1].position, [1, 2, 3]);
+  assert.deepEqual(cams[2].position, [1, 2, 3]);
+  assert.deepEqual(cams[3].position, [2, 0.5, -1]);
+});
+
+test('cameraForward：由四元数换算世界视线方向（相机朝 -Z）', () => {
+  const f0 = cameraForward({ _three: { quaternion: { x: 0, y: 0, z: 0, w: 1 } } });
+  assert.ok(Math.abs(f0[0]) < 1e-9 && Math.abs(f0[1]) < 1e-9 && Math.abs(f0[2] + 1) < 1e-9);
+  const s = Math.SQRT1_2;
+  const f1 = cameraForward({ _three: { quaternion: { x: 0, y: s, z: 0, w: s } } });
+  assert.ok(Math.abs(f1[0] + 1) < 1e-9 && Math.abs(f1[1]) < 1e-9 && Math.abs(f1[2]) < 1e-9);
+  assert.equal(cameraForward({}), null);
+});
+
+test('角色手臂运动学：neutral 双臂下垂、t_pose 水平、举手过顶、肘弯向前', () => {
+  const rig = 'actor.male.v1';
+  const world = (name) => computeWorldTransforms(buildPoseBones(rig, canonicalPose(name)), ACTOR_RIG_NODES[rig]);
+  const pos = (w, n) => w.get(n).position;
+  const neutral = world('neutral');
+  for (const s of ['l', 'r']) {
+    const hand = pos(neutral, `hand_${s}`);
+    const elbow = pos(neutral, `lowerarm_${s}`);
+    const shoulder = pos(neutral, `upperarm_${s}`);
+    assert.ok(hand[1] < elbow[1] && elbow[1] < shoulder[1], '自然站姿手低于肘低于肩');
+    assert.ok(Math.abs(hand[0]) < 0.45, '手贴近体侧而非横平伸出');
+    assert.ok(Math.abs(Math.hypot(elbow[0] - shoulder[0], elbow[1] - shoulder[1], elbow[2] - shoulder[2]) - 0.2511) < 0.02, '上臂长度不变');
+    assert.ok(Math.abs(Math.hypot(hand[0] - elbow[0], hand[1] - elbow[1], hand[2] - elbow[2]) - 0.2436) < 0.02, '前臂长度不变');
+  }
+  const t = world('t_pose');
+  assert.ok(Math.abs(pos(t, 'hand_l')[1] - pos(t, 'upperarm_l')[1]) < 0.02, 't_pose 手与肩同高');
+  assert.ok(pos(t, 'hand_l')[0] > 0.6 && pos(t, 'hand_r')[0] < -0.6, 't_pose 双臂向两侧平举');
+  const up = world('raise_hand');
+  assert.ok(pos(up, 'hand_r')[1] > 1.85, '举手过顶');
+  const wave = world('wave');
+  assert.ok(pos(wave, 'hand_r')[1] > 1.8, '挥手手臂举过肩');
+  const run = world('run');
+  assert.ok(pos(run, 'hand_l')[2] < 0 && pos(run, 'hand_r')[2] > 0.1, '奔跑双臂前后异向摆动');
+});
+
+test('导入姿态吸附：坐姿+自编手臂→标准 sit（手臂自然下垂），全部预设往返一致', () => {
+  const bad = {
+    left_hip_raise: -77.35, right_hip_raise: -77.35,
+    left_knee_bend: -77.35, right_knee_bend: -77.35, root_offset_y: -42,
+    left_shoulder_raise: 20, right_shoulder_raise: 20,
+    left_elbow_bend: 95, right_elbow_bend: 95, head_pitch: 6,
+  };
+  assert.equal(matchPosePreset(bad), 'sit');
+  const snapped = snapPoseToPreset(bad);
+  assert.deepEqual(snapped, canonicalPose('sit'));
+  assert.equal(snapped.left_shoulder_abduct, -75);
+  assert.equal(snapped.left_elbow_bend, 0);
+  assert.ok(!('rotation' in snapped));
+  assert.deepEqual(snapPoseToPreset({}), canonicalPose('neutral'));
+  for (const name of POSE_PRESET_IDS) {
+    assert.equal(matchPosePreset(canonicalPose(name)), name, `预设 ${name} 应能原样识别`);
+    assert.deepEqual(snapPoseToPreset(canonicalPose(name)), canonicalPose(name));
+  }
+  // 预设覆盖应包含 neutral 的手臂下垂基线
+  assert.equal(ACTOR_POSES.neutral.left_shoulder_abduct, -75);
+  assert.equal(ACTOR_POSES.t_pose.left_shoulder_abduct, 0);
 });

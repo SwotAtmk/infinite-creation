@@ -19,7 +19,7 @@ node scripts/install-writer-skill.mjs --target <你的技能目录>
 
 ## 用
 
-前提：项目实例正在运行。在项目根目录 `pnpm run dev`（Studio，API 4610）或 `pnpm run dev:classic`（经典界面，API 4600）；技能默认地址 <http://127.0.0.1:4600>，Studio 下用 `IC_BASE_URL=http://127.0.0.1:4610` 覆盖。
+前提：项目实例正在运行。日常用 `./start-studio-prod.sh`（Windows：`start-studio-prod.bat`，API 4610）一键启动；开发调试用 `pnpm run dev`（API 4600）。技能默认地址 <http://127.0.0.1:4600>，Studio 生产模式下用 `IC_BASE_URL=http://127.0.0.1:4610` 覆盖。
 
 然后对 AI 工具说人话就行，例如：
 

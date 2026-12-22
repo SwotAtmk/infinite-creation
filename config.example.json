@@ -29,7 +29,7 @@
     "mode": "nvidia"
   },
   "llm": {
-    "baseUrl": "http://tx3247.t.taoxiangyoushu.com",
+    "baseUrl": "https://api.deepseek.com/v1",
     "apiKey": "sk-xxx",
     "model": "deepseek-v4-flash-vision-exp",
     "tools": true,

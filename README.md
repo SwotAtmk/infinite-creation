@@ -358,6 +358,7 @@ git clone https://github.com/happymy/MinimaxH3-7900xtx.git
 | AI视频复刻 | — | ✅ |
 
 > 商业版功能持续迭代中，具体能力与授权方式请通过[商用申请](#商用申请)联系。
+> 商业版详细介绍见[商业版介绍文档](https://taoxiang.feishu.cn/wiki/T7hxw0Xp8iWCtwkvxRwcxxnhnZd)。
 
 ## 许可证与商用授权
 

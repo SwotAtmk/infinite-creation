@@ -344,6 +344,7 @@ The open-source edition already covers the full pipeline from novel/script to fi
 | Video replication | — | ✅ |
 
 > Commercial features are continuously evolving. For details and licensing, contact us via [Commercial Licensing Requests](#commercial-licensing-requests).
+> For more details about the commercial edition, see the [Commercial Edition Introduction](https://taoxiang.feishu.cn/wiki/T7hxw0Xp8iWCtwkvxRwcxxnhnZd).
 
 ## License & Commercial Use
 

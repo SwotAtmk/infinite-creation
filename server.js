@@ -183,6 +183,15 @@ app.prepare().then(() => {
       socket.destroy();
       return;
     }
+    // 开发模式 assetPrefix 带了 /__v/<ts> 前缀，Next 的 HMR 客户端也会把它拼进
+    // /_next/webpack-hmr 的 ws 地址，这里同样剥掉前缀再交给 Next 处理。
+    if (dev && url.pathname.startsWith('/__v/')) {
+      const m = url.pathname.match(/^\/__v\/[^/]+(\/.*)$/);
+      if (m) {
+        req.url = m[1] + (url.search || '');
+        url = new URL(req.url, 'http://localhost');
+      }
+    }
     if (url.pathname === '/ws') {
       wss.handleUpgrade(req, socket, head, (ws) => {
         // ws 的 'error' 必须有监听器：客户端发一个畸形帧（未掩码 / 非法 opcode / 非法 UTF-8 /

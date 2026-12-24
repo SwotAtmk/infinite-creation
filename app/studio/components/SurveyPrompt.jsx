@@ -7,6 +7,9 @@ import { SURVEY_TITLE, SURVEY_URL } from '../lib/survey.js';
 // 问卷提示：首次使用满 7 天后，每次服务启动自动弹出一次；
 // 同一启动内关闭/刷新不再重复打扰（记录只写在 sessionStorage，不做永久屏蔽）。
 const DISMISSED_KEY = 'ic.survey.dismissedLaunch';
+// 点击「去填写」后，7 天内不再弹窗
+const SNOOZE_KEY = 'ic.survey.snoozeUntil';
+const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 // 首次使用满 7 天才开始触发问卷
 const SURVEY_DELAY_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -26,6 +29,22 @@ function writeSession(key, value) {
   }
 }
 
+function readLocal(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* 隐私模式等无法写入时忽略 */
+  }
+}
+
 function formatTime(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -40,6 +59,8 @@ export default function SurveyPrompt({ launch }) {
     const firstUsed = new Date(launch.firstLaunchAt).getTime();
     if (!Number.isFinite(firstUsed)) return;
     if (Date.now() - firstUsed < SURVEY_DELAY_MS) return;
+    const snoozeUntil = Number(readLocal(SNOOZE_KEY));
+    if (Number.isFinite(snoozeUntil) && Date.now() < snoozeUntil) return;
     if (readSession(DISMISSED_KEY) === launch.lastLaunchAt) return;
     setOpen(true);
   }, [launch]);
@@ -66,6 +87,7 @@ export default function SurveyPrompt({ launch }) {
             variant="primary"
             onClick={() => {
               window.open(SURVEY_URL, '_blank', 'noopener,noreferrer');
+              writeLocal(SNOOZE_KEY, String(Date.now() + SNOOZE_MS));
               dismiss();
             }}
           >
@@ -83,7 +105,7 @@ export default function SurveyPrompt({ launch }) {
           <div className="min-w-0">
             <p className="m-0 font-medium text-[var(--fg)]">{SURVEY_TITLE}</p>
             <p className="m-0 mt-1 text-[12px] text-[var(--fg-3)]">
-              欢迎花一两分钟填写问卷，帮助我们了解你的需求并改进体验。服务每次启动后会提示一次，关闭后本次使用不再打扰。
+              欢迎花一两分钟填写问卷，帮助我们了解你的需求并改进体验。服务每次启动后会提示一次，关闭后本次使用不再打扰，填写后 7 天内不再提示。
             </p>
           </div>
         </div>

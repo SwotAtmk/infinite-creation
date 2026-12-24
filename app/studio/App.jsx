@@ -177,6 +177,22 @@ export default function App() {
                     );
                   })}
                 </div>
+                <div className="mt-2 flex flex-col gap-1.5 border-t border-[var(--line)] px-2.5 pb-1 pt-3">
+                  <span className="text-[14px] font-semibold leading-tight text-[var(--fg)]">
+                    InfiniteCreation · 开源版
+                  </span>
+                  <p className="m-0 text-[10.5px] leading-relaxed tracking-wide text-[var(--fg-3)]">
+                     把你的故事变成亿帧画面
+                  </p>
+                  <a
+                    href="https://taoxiang.feishu.cn/wiki/T7hxw0Xp8iWCtwkvxRwcxxnhnZd"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-fit text-[11px] text-[var(--accent)] no-underline transition-opacity hover:opacity-80"
+                  >
+                    了解商业版 →
+                  </a>
+                </div>
               </nav>
             </aside>
 

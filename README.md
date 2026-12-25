@@ -306,7 +306,7 @@ git clone https://github.com/happymy/MinimaxH3-7900xtx.git
 - [MiniMax-H3 官方仓库:https://github.com/MiniMax-AI/MiniMax-H3](https://github.com/MiniMax-AI/MiniMax-H3) 提供了 H3 模型和Skill技能
 - [OpenClaude：https://github.com/Gitlawb/openclaude](https://github.com/Gitlawb/openclaude) 提供了 Agent 内核和工作流管理功能
 - [Comfy-Org/ComfyUI](https://github.com/Comfy-Org/ComfyUI) 提供了 ComfyUI 工作流和模型架构
-- [deepseek](https://www.deepseek.com/) 感谢Deepseek提供了 deepseek-v4-flash-vision-exp 模型
+- [deepseek](https://www.deepseek.com/) 感谢Deepseek提供了 deepseek-flash 模型
 - 参考开源Skill技能：[short-drama](https://github.com/0xsline/short-drama)、[manju-laoli-skill](https://github.com/lixiaoxiao9888-create/manju-laoli-skill)
 - [lemomo-ai/lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) 为无限·秩影提供了核心框架
 

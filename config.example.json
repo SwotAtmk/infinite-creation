@@ -31,7 +31,7 @@
   "llm": {
     "baseUrl": "https://api.deepseek.com/v1",
     "apiKey": "sk-xxx",
-    "model": "deepseek-v4-flash-vision-exp",
+    "model": "deepseek-flash",
     "tools": true,
     "vision": true
   },

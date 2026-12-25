@@ -291,7 +291,7 @@ Code, docs, skills and bug reproductions are all welcome. Development, testing a
 - [MiniMax-H3 official repo: https://github.com/MiniMax-AI/MiniMax-H3](https://github.com/MiniMax-AI/MiniMax-H3) — the H3 model and Skills
 - [OpenClaude: https://github.com/Gitlawb/openclaude](https://github.com/Gitlawb/openclaude) — the Agent kernel and workflow management
 - [Comfy-Org/ComfyUI](https://github.com/Comfy-Org/ComfyUI) — the ComfyUI workflows and model architecture
-- [deepseek](https://www.deepseek.com/) — thanks to DeepSeek for the deepseek-v4-flash-vision-exp model
+- [deepseek](https://www.deepseek.com/) — thanks to DeepSeek for the deepseek-flash model
 - Reference Open-Source Skills: [short-drama](https://github.com/0xsline/short-drama)、[manju-laoli-skill](https://github.com/lixiaoxiao9888-create/manju-laoli-skill)
 - [lemomo-ai/lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) — Provided a core framework for Infinite·Rank Shadow
 

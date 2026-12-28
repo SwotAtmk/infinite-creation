@@ -3,6 +3,7 @@
 // imageUrl=场景参考图直接生成（无需 360° 全景）；panoramaUrl=ERP 全景裁正前方视角。
 // GET ?jobId=... 轮询进度（crop / reconstruct / simplify / done / error）。
 import { NextResponse } from 'next/server';
+import { Projects } from '@/lib/core/index.js';
 import { startGaussianJob, getGaussianJob } from '@/lib/director/gaussian.js';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +16,9 @@ export async function POST(req) {
   const panoramaUrl = String(body?.panoramaUrl || '');
   if (!projectId || (!imageUrl && !panoramaUrl)) {
     return NextResponse.json({ error: '缺少 projectId 或图片地址（imageUrl / panoramaUrl）' }, { status: 400 });
+  }
+  if (!Projects.get(projectId)) {
+    return NextResponse.json({ error: '项目不存在' }, { status: 404 });
   }
   try {
     const yaw = Number.isFinite(body?.yaw) ? body.yaw : null;

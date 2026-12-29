@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ClipboardList, ExternalLink } from 'lucide-react';
+import { ClipboardList, ExternalLink, Github, Star } from 'lucide-react';
 import { Modal } from './overlays.jsx';
 import { Button } from './ui.jsx';
 import { SURVEY_TITLE, SURVEY_URL } from '../lib/survey.js';
@@ -10,6 +10,8 @@ const DISMISSED_KEY = 'ic.survey.dismissedLaunch';
 // 点击「去填写」后，7 天内不再弹窗
 const SNOOZE_KEY = 'ic.survey.snoozeUntil';
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+// 项目 GitHub 地址
+const GITHUB_URL = 'https://github.com/SwotAtmk/infinite-creation';
 // 首次使用满 7 天才开始触发问卷
 const SURVEY_DELAY_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -115,6 +117,24 @@ export default function SurveyPrompt({ launch }) {
           <li>使用中遇到的问题与不方便的地方</li>
           <li>对界面交互、生成效果的反馈建议</li>
         </ul>
+
+        <div className="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-white/[0.025] px-3 py-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--line)] bg-white/[0.04] text-[var(--accent)]">
+            <Github size={16} />
+          </span>
+          <p className="m-0 min-w-0 flex-1 text-[12px] leading-relaxed text-[var(--fg-2)]">
+            如果觉得 infinite-creation 不错，欢迎去 GitHub 点一颗小星星 🌟
+          </p>
+          <a
+            href={GITHUB_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-8 shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--line)] bg-white/[0.04] px-3 text-[12.5px] font-medium text-[var(--fg)] no-underline transition-all duration-150 hover:border-[var(--line-strong)] hover:bg-white/[0.07] active:bg-white/[0.05]"
+          >
+            <Star size={13} />
+            去点 Star
+          </a>
+        </div>
       </div>
     </Modal>
   );
